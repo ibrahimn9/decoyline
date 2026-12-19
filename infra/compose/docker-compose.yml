@@ -1,0 +1,63 @@
+# Decoyline local development: three PostgreSQL servers with small memory limits. Each has its own
+# network, as on a real installation: the source can't reach the copies server, and neither can
+# reach our database. Only this machine can connect to them.
+name: decoyline-dev
+
+x-postgres: &postgres
+  # Our database needs 18 or later (LLD 1), and copies need the source's major version (BR-03), so
+  # one version serves all three here. Tests also run the sample source on 15 to 19.
+  image: postgres:18.7-alpine
+  healthcheck:
+    # Over TCP: while the init scripts run, the server only listens on its Unix socket.
+    test: ['CMD-SHELL', 'pg_isready -q -h 127.0.0.1 -U postgres']
+    interval: 1s
+    timeout: 3s
+    retries: 60
+  stop_grace_period: 30s
+
+services:
+  # Our own database: rules, jobs, history. Never a value from a source.
+  meta:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${META_ADMIN_PASSWORD:?set in infra/compose/.env}
+      POSTGRES_DB: decoyline
+    command: ['postgres', '-c', 'shared_buffers=64MB', '-c', 'max_connections=50']
+    ports: ['127.0.0.1:${META_PORT:-25432}:5432']
+    volumes: ['meta-data:/var/lib/postgresql']
+    networks: [meta]
+    mem_limit: 256m
+
+  # Stands in for a production database. It lives in memory, so every start gives a fresh one.
+  source:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${SOURCE_ADMIN_PASSWORD:?set in infra/compose/.env}
+    command: ['postgres', '-c', 'shared_buffers=64MB', '-c', 'max_connections=30']
+    ports: ['127.0.0.1:${SOURCE_PORT:-25433}:5432']
+    tmpfs: ['/var/lib/postgresql:size=256m']
+    networks: [production]
+    mem_limit: 512m
+
+  # Masters and copies. Developers connect here, so it is locked down at installation.
+  copies:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${COPIES_ADMIN_PASSWORD:?set in infra/compose/.env}
+      COPIES_WORKER_PASSWORD: ${COPIES_WORKER_PASSWORD:?set in infra/compose/.env}
+    command: ['postgres', '-c', 'shared_buffers=128MB', '-c', 'max_connections=60']
+    ports: ['127.0.0.1:${COPIES_PORT:-25434}:5432']
+    volumes:
+      - copies-data:/var/lib/postgresql
+      - ./copies-init:/docker-entrypoint-initdb.d:ro
+    networks: [development]
+    mem_limit: 768m
+
+networks:
+  meta:
+  production:
+  development:
+
+volumes:
+  meta-data:
+  copies-data:

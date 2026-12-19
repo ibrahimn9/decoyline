@@ -1,0 +1,21 @@
+{
+  "name": "@decoyline/testing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Test support: PostgreSQL containers, the sample source, canaries.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@decoyline/engine": "workspace:*",
+    "@testcontainers/postgresql": "12.2.3",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

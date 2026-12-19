@@ -129,6 +129,11 @@ export const projectConfigs: Linter.Config[] = [
     rules: imports(),
   },
   {
+    name: 'decoyline/runtime',
+    files: ['packages/runtime/**'],
+    rules: imports(noDrivers('Only db, testing and the engine use a database driver.')),
+  },
+  {
     name: 'decoyline/engine',
     files: ['packages/engine/src/**'],
     rules: imports({

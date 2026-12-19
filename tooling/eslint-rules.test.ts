@@ -80,6 +80,7 @@ describe('import rules (tech spec §2)', () => {
 
   it('keeps drivers out of the apps, and apps out of everything', async () => {
     expect(await problems('apps/worker/src/x.ts', importing('pg'))).toHaveLength(1);
+    expect(await problems('packages/runtime/src/x.ts', importing('pg'))).toHaveLength(1);
     expect(await problems('packages/db/src/x.ts', importing('pg'))).toEqual([]);
     expect(await problems('packages/db/src/x.ts', importing('@decoyline/api'))).toHaveLength(1);
     expect(

@@ -2,5 +2,10 @@ packages:
   - apps/*
   - packages/*
 
-# Install scripts are denied unless listed as true.
-allowBuilds: {}
+# Install scripts are denied unless listed as true. These three come from the Docker client used by
+# testcontainers: ssh2 and cpu-features only build optional speed-ups, and protobufjs's script is a
+# version notice.
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

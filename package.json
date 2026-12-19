@@ -15,7 +15,11 @@
     "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
     "test:unit": "vitest run --project unit",
-    "e2e": "pnpm --filter @decoyline/web e2e"
+    "e2e": "pnpm --filter @decoyline/web e2e",
+    "test:integration": "vitest run --project integration",
+    "stack:up": "sh scripts/stack.sh up",
+    "stack:down": "sh scripts/stack.sh down",
+    "stack:reset": "sh scripts/stack.sh reset"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

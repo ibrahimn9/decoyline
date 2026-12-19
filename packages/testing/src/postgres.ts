@@ -1,0 +1,136 @@
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import pg from 'pg';
+
+/**
+ * The newest minor release of every major version we support as a source (ADR-001). The dev stack
+ * uses the one of DEFAULT_MAJOR; test/images.test.ts checks that they agree.
+ */
+export const IMAGES = {
+  15: 'postgres:15.20-alpine',
+  16: 'postgres:16.16-alpine',
+  17: 'postgres:17.12-alpine',
+  18: 'postgres:18.7-alpine',
+  19: 'postgres:19.0-alpine',
+} as const;
+
+export type PostgresMajor = keyof typeof IMAGES;
+export const DEFAULT_MAJOR: PostgresMajor = 18;
+
+/**
+ * Which versions the sample source is tested on: the default one, or the list in
+ * DECOYLINE_PG_VERSIONS. CI tests all of them (tech spec §6).
+ */
+export function testedMajors(list = process.env.DECOYLINE_PG_VERSIONS): PostgresMajor[] {
+  if (list === undefined || list === '') return [DEFAULT_MAJOR];
+  return list.split(',').map((text) => {
+    const major = Number(text);
+    if (!(major in IMAGES)) throw new Error(`DECOYLINE_PG_VERSIONS: ${text} is not supported`);
+    return major as PostgresMajor;
+  });
+}
+
+export interface PostgresOptions {
+  major?: PostgresMajor;
+  /** Absolute paths of scripts the server runs while it is created, in name order. */
+  initScripts?: string[];
+  environment?: Record<string, string>;
+  /** Extra server settings, as in `{ wal_level: 'logical' }`. */
+  settings?: Record<string, string>;
+}
+
+export interface TestPostgres {
+  /** Superuser address of the `postgres` database. */
+  adminUrl: string;
+  /** Everything the server has written to its log so far. */
+  logs(): Promise<string>;
+  stop(): Promise<void>;
+}
+
+/**
+ * A throwaway server. Its data lives in memory and durability is off: that only makes tests
+ * faster, queries behave the same.
+ */
+export async function startPostgres(options: PostgresOptions = {}): Promise<TestPostgres> {
+  const major = options.major ?? DEFAULT_MAJOR;
+  const settings = { fsync: 'off', synchronous_commit: 'off', ...options.settings };
+  const container = await new PostgreSqlContainer(IMAGES[major])
+    .withDatabase('postgres')
+    .withUsername('postgres')
+    .withPassword('postgres_test')
+    .withEnvironment(options.environment ?? {})
+    .withCopyFilesToContainer(
+      (options.initScripts ?? []).map((source) => ({
+        source,
+        target: `/docker-entrypoint-initdb.d/${source.slice(source.lastIndexOf('/') + 1)}`,
+      })),
+    )
+    .withCommand([
+      'postgres',
+      ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`]),
+    ])
+    // The images moved their data directory in version 18.
+    .withTmpFs({ [major >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data']: 'rw' })
+    .start();
+
+  return {
+    adminUrl: container.getConnectionUri(),
+    async logs() {
+      const stream = await container.logs();
+      const chunks: Buffer[] = [];
+      // The stream follows the log and never ends by itself: stop at the first quiet moment.
+      await new Promise<void>((resolve, reject) => {
+        let quiet = setTimeout(resolve, 1000);
+        stream.on('data', (chunk: Buffer | string) => {
+          chunks.push(Buffer.from(chunk));
+          clearTimeout(quiet);
+          quiet = setTimeout(resolve, 300);
+        });
+        stream.on('end', resolve);
+        stream.on('error', reject);
+      });
+      stream.destroy();
+      return Buffer.concat(chunks).toString('utf8');
+    },
+    async stop() {
+      await container.stop();
+    },
+  };
+}
+
+/** The same server, with another database or login. */
+export function urlFor(
+  url: string,
+  change: { database?: string; user?: string; password?: string },
+): string {
+  const next = new URL(url);
+  if (change.database !== undefined) next.pathname = `/${encodeURIComponent(change.database)}`;
+  if (change.user !== undefined) next.username = encodeURIComponent(change.user);
+  if (change.password !== undefined) next.password = encodeURIComponent(change.password);
+  return next.toString();
+}
+
+/** Opens one connection, runs `work`, and always closes it. */
+export async function withClient<T>(
+  url: string,
+  work: (client: pg.Client) => Promise<T>,
+): Promise<T> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** The SQLSTATE a statement fails with, or undefined if it works. */
+export async function failureCode(attempt: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await attempt;
+    return undefined;
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (typeof code !== 'string') throw error;
+    return code;
+  }
+}
