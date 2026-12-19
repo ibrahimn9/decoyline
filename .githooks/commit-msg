@@ -1,0 +1,38 @@
+#!/bin/sh
+# Decoyline commit-msg hook (see CLAUDE.md §5).
+# 1. Ibrahim Hamdani is the only allowed author and committer.
+# 2. No co-author trailers and no AI attribution in messages.
+# The allowed email lives in the local git config, not in the repository (it is published):
+#   git config decoyline.allowedEmail <email>
+
+ALLOWED_NAME="Ibrahim Hamdani"
+ALLOWED_EMAIL=$(git config --get decoyline.allowedEmail || true)
+if [ -z "$ALLOWED_EMAIL" ]; then
+  echo "commit-msg: set the allowed author email first: git config decoyline.allowedEmail <email>" >&2
+  exit 1
+fi
+ALLOWED="$ALLOWED_NAME <$ALLOWED_EMAIL>"
+
+msg_file="$1"
+
+if grep -qiE '^[[:space:]]*co-authored-by:' "$msg_file"; then
+  echo "commit-msg: Co-Authored-By trailers are not allowed in this repository." >&2
+  exit 1
+fi
+
+if grep -qiE 'generated (with|by) .*claude|claude code|noreply@anthropic\.com' "$msg_file"; then
+  echo "commit-msg: AI attribution is not allowed in commit messages." >&2
+  exit 1
+fi
+
+author=$(git var GIT_AUTHOR_IDENT | sed 's/>.*/>/')
+committer=$(git var GIT_COMMITTER_IDENT | sed 's/>.*/>/')
+
+if [ "$author" != "$ALLOWED" ] || [ "$committer" != "$ALLOWED" ]; then
+  echo "commit-msg: author/committer must be '$ALLOWED'." >&2
+  echo "  author:    $author" >&2
+  echo "  committer: $committer" >&2
+  exit 1
+fi
+
+exit 0

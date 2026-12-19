@@ -1,0 +1,36 @@
+# Dependencies and builds
+node_modules/
+dist/
+build/
+.vite/
+*.tsbuildinfo
+
+# Tests and reports
+coverage/
+playwright-report/
+test-results/
+demo/data/
+reports/data/
+
+# Database dumps and archives: they can hold real data (CLAUDE.md §5)
+*.dump
+*.backup
+*.pgdump
+*.sql.gz
+
+# Environment and secrets (only .env.example is tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs and OS / editor files
+*.log
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local Claude Code settings (shared settings in .claude/settings.json are tracked)
+.claude/settings.local.json
