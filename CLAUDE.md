@@ -190,9 +190,9 @@ One leak ends this project's credibility. These rules win over speed, features a
 ### Commands
 
 Run `nvm use` first. Update this section in the same commit as any script. They exist so far:
-`pnpm install`, `format`, `format:check`, `lint`, `typecheck`, `build`, `test:unit`, `test:integration` (starts its own containers), `e2e` (after `build`; not part of CI yet), `stack:up`, `stack:down` (keeps our database and the copies; the sample source starts fresh) and `stack:reset` (deletes the dev stack's volumes).
+`pnpm install`, `format`, `format:check`, `lint`, `typecheck`, `build`, `test:unit`, `test:integration` (starts its own containers), `e2e` (after `build`; not part of CI yet), `stack:up`, `stack:down` (keeps our database and the copies; the sample source starts fresh) and `stack:reset` (deletes the dev stack's volumes), and `db:migrate` (our own database, after `stack:up`).
 
-Still to come in M1: `db:migrate`, `secrets:scan`, `audit:deps`, and `ci:local` for everything CI runs.
+Still to come in M1: `secrets:scan`, `audit:deps`, and `ci:local` for everything CI runs.
 
 New here: `leak:check`, the full pipeline against the canary database, crashes included. It is part of `ci:local`.
 

@@ -10,6 +10,8 @@ const port = z.coerce.number().int().min(1).max(65_535);
 const fields = {
   DATABASE_URL: postgresUrl,
   DATABASE_MIGRATE_URL: postgresUrl,
+  DATABASE_API_PASSWORD: z.string().min(1),
+  DATABASE_WORKER_PASSWORD: z.string().min(1),
   PORT: port,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 } as const;

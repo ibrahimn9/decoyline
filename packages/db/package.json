@@ -1,0 +1,22 @@
+{
+  "name": "@decoyline/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Our own database: migrations and queries. Never a value from a source.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@decoyline/engine": "workspace:*",
+    "@decoyline/runtime": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@decoyline/testing": "workspace:*",
+    "@types/pg": "8.23.1"
+  }
+}

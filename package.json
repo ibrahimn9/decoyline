@@ -19,7 +19,8 @@
     "test:integration": "vitest run --project integration",
     "stack:up": "sh scripts/stack.sh up",
     "stack:down": "sh scripts/stack.sh down",
-    "stack:reset": "sh scripts/stack.sh reset"
+    "stack:reset": "sh scripts/stack.sh reset",
+    "db:migrate": "node --env-file-if-exists=infra/compose/.env packages/db/src/cli/migrate.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
