@@ -1,0 +1,15 @@
+{
+  "name": "@decoyline/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Runs the engine as jobs. The only process that reaches a source or opens secrets.",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@decoyline/runtime": "workspace:*"
+  }
+}

@@ -1,0 +1,20 @@
+body {
+  margin: 0;
+  background: var(--dl-page);
+  color: var(--dl-ink);
+  font: var(--dl-text-md) / 1.5 var(--dl-font-ui);
+}
+
+main {
+  padding: var(--dl-12) var(--dl-6);
+}
+
+h1 {
+  margin: 0 0 var(--dl-6);
+}
+
+h1 img {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+}

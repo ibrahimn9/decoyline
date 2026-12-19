@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 98 72" width="98" height="72" role="img" aria-label="Decoyline">
+<path d="M2 20C7 28 17 30 28 30H54V58H31C13 58 2 43 2 20Z" fill="#17181c"/>
+<path d="M54 27H78.500C79 34 87 37 87 45 87 53 81 58 73 58H54Z" fill="#f3bd8e"/>
+<path d="M54 27V20A16 16 0 0 1 70 4V27Z" fill="#7f97c4"/>
+<path d="M70 4A14.500 14.500 0 0 1 80 8.500V27H70Z" fill="#b9d8bd"/>
+<path d="M80 8.500C87 10 88 17 94 19.500 97 21 96 27 91 27H80Z" fill="#ff5a1f"/>
+<circle cx="73" cy="14.500" r="2.700" fill="#17181c"/>
+<path d="M0 67H98" stroke="#17181c" stroke-width="5"/>
+</svg>

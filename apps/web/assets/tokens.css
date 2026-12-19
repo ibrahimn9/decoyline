@@ -1,0 +1,55 @@
+/* Decoyline design tokens, v1 (2026-12-19).
+ * The palette is the drake king eider's. Contrast results: ../02-design-tokens.md
+ * Fonts: local files, SIL OFL 1.1 (./licenses). */
+@font-face{font-family:"Hepta Slab";src:url("./fonts/hepta-slab-latin-wght-normal.woff2") format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url("./fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2");font-weight:300 800;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Mono";src:url("./fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2");font-weight:300 800;font-display:swap}
+
+:root{
+  color-scheme:light dark;
+
+  /* The bird: fixed in both themes. Artwork and large fields, never small text. */
+  --dl-bird-ink:#17181c; --dl-bird-bone:#f4efe6; --dl-bird-crown:#7f97c4;
+  --dl-bird-cheek:#b9d8bd; --dl-bird-breast:#f3bd8e; --dl-bird-bill:#ff5a1f;
+
+  /* Surfaces */
+  --dl-page:light-dark(#ffffff,#15171c);
+  --dl-raised:light-dark(#ffffff,#1e2128);
+  --dl-sunk:light-dark(#f1f2f4,#0f1115);
+  --dl-hair:light-dark(#d9dbe0,#353945);
+  --dl-control:light-dark(#767b87,#858b99);
+
+  /* Text */
+  --dl-ink:light-dark(#17181c,#f4efe6);
+  --dl-ink-2:light-dark(#555a66,#adb2bf);
+  --dl-link:light-dark(#34508c,#a9bde6);
+
+  /* Orange has one meaning: this needs you. */
+  --dl-act:#ff5a1f; --dl-act-hover:#ff7440; --dl-on-act:#17181c;
+  --dl-review-bg:light-dark(#ffe9df,#43231a); --dl-review-text:light-dark(#9c2f08,#ffab8a);
+
+  /* Column states, always with a label and a texture */
+  --dl-masked-bg:light-dark(#dcecdd,#1f3527); --dl-masked-text:light-dark(#1d5a39,#a9d8b3);
+  --dl-kept-bg:light-dark(#f1f2f4,#292d36);   --dl-kept-text:light-dark(#555a66,#adb2bf);
+  --dl-out-bg:light-dark(#17181c,#f4efe6);    --dl-out-text:light-dark(#ffffff,#17181c);
+  --dl-fail:light-dark(#b0182b,#ff9aa2);
+
+  --dl-water:light-dark(#7f97c4,#33466f);
+  --dl-focus:light-dark(#34508c,#a9bde6);
+
+  /* Type */
+  --dl-font-display:"Hepta Slab",Rockwell,"Roboto Slab",serif;
+  --dl-font-ui:"Atkinson Hyperlegible Next",system-ui,sans-serif;
+  --dl-font-data:"Atkinson Hyperlegible Mono",ui-monospace,Menlo,monospace;
+  --dl-text-sm:13px; --dl-text-md:15px; --dl-text-lg:18px; --dl-text-xl:24px; --dl-text-2xl:34px;
+
+  /* Space (4 px grid), shape, motion */
+  --dl-1:4px; --dl-2:8px; --dl-3:12px; --dl-4:16px; --dl-6:24px; --dl-8:32px; --dl-12:48px; --dl-16:64px;
+  --dl-line:3px;                         /* the waterline */
+  --dl-radius:3px;                       /* sawn edges, slightly sanded */
+  --dl-radius-round:0 0 14px 14px;       /* hull: raised panels are round below, flat on top */
+  --dl-settle:420ms cubic-bezier(.2,1.5,.4,1);  /* a copy landing on the water */
+  --dl-quick:120ms ease-out;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}

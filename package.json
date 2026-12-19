@@ -14,7 +14,8 @@
     "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint --max-warnings=0 .",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present typecheck",
     "build": "pnpm -r --if-present build",
-    "test:unit": "vitest run --project unit"
+    "test:unit": "vitest run --project unit",
+    "e2e": "pnpm --filter @decoyline/web e2e"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

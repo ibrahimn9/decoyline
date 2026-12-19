@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Decoyline">
+<rect width="64" height="64" rx="14" fill="#f3bd8e"/><g transform="translate(0 4)">
+<path d="M7 46V31A20 20 0 0 1 27 11V46Z" fill="#7f97c4"/>
+<path d="M27 11A19 19 0 0 1 40 17V46H27Z" fill="#b9d8bd"/>
+<path d="M40 17C49 19 50 29 57 33 61 36 59 46 53 46H40Z" fill="#ff5a1f"/>
+<circle cx="31.500" cy="25.500" r="4" fill="#17181c"/></g>
+</svg>
