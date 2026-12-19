@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Install scripts are denied unless listed as true.
+allowBuilds: {}

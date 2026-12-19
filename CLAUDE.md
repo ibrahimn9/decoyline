@@ -189,8 +189,10 @@ One leak ends this project's credibility. These rules win over speed, features a
 
 ### Commands
 
-None exist yet. M1 creates them with the names used in Meterline, and this section is updated in the same commit as any script:
-`pnpm install`, `format`, `format:check`, `lint`, `typecheck`, `build`, `test:unit`, `test:integration`, `e2e`, `stack:up`, `stack:down`, `db:migrate`, `secrets:scan`, `audit:deps`, and `ci:local` for everything CI runs.
+Run `nvm use` first. Update this section in the same commit as any script. They exist so far:
+`pnpm install`, `format`, `format:check`, `lint`, `typecheck`, `build`, `test:unit`.
+
+Still to come in M1: `test:integration`, `e2e`, `stack:up`, `stack:down`, `db:migrate`, `secrets:scan`, `audit:deps`, and `ci:local` for everything CI runs.
 
 New here: `leak:check`, the full pipeline against the canary database, crashes included. It is part of `ci:local`.
 

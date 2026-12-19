@@ -1,0 +1,9 @@
+# The design documents are written by hand; Prettier would re-wrap their tables.
+*.md
+planning/
+requirements/
+system-design/
+pnpm-lock.yaml
+coverage/
+# A byte-for-byte copy of system-design/05-ui-ux/assets (apps/web/test/assets.test.ts).
+apps/web/assets/

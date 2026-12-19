@@ -1,0 +1,17 @@
+{
+  "name": "@decoyline/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Settings and safe logging, shared by the api, the worker and the migration command.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  }
+}

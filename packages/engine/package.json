@@ -1,0 +1,16 @@
+{
+  "name": "@decoyline/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The copy engine: structure, detect, slice, mask, copy, check. No framework.",
+  "exports": {
+    "./sql": "./src/sql/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

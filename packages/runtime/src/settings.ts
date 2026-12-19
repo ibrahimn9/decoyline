@@ -1,0 +1,67 @@
+import { z } from 'zod';
+
+const postgresUrl = z.url({ protocol: /^postgres(ql)?$/, error: 'must be a postgres:// URL' });
+const port = z.coerce.number().int().min(1).max(65_535);
+
+/**
+ * The settings of tech spec §4 that something uses today. The others are added with the code
+ * that reads them: the seal keys and COPIES_* come with sources (M2) and copies (M5).
+ */
+const fields = {
+  DATABASE_URL: postgresUrl,
+  DATABASE_MIGRATE_URL: postgresUrl,
+  PORT: port,
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+} as const;
+
+type Field = keyof typeof fields;
+
+export function settingsSchema<K extends Field>(
+  ...names: K[]
+): z.ZodObject<Pick<typeof fields, K>> {
+  return z.object(
+    Object.fromEntries(names.map((name) => [name, fields[name]])) as Pick<typeof fields, K>,
+  );
+}
+
+export class InvalidSettingsError extends Error {
+  override readonly name = 'InvalidSettingsError';
+}
+
+type Environment = Record<string, string | undefined>;
+
+/**
+ * Reads the settings or throws. The message names variables and rules, never values: many of
+ * them are secrets.
+ */
+export function readSettings<S extends z.ZodType>(
+  schema: S,
+  environment: Environment = process.env,
+  options: { forbidden?: readonly string[] } = {},
+): z.output<S> {
+  // An empty variable counts as not set.
+  const input = Object.fromEntries(Object.entries(environment).filter(([, v]) => v !== ''));
+  const problems = (options.forbidden ?? [])
+    .filter((name) => input[name] !== undefined)
+    .map((name) => `  ${name}: must not be given to this process`);
+
+  const result = schema.safeParse(input);
+  if (result.success && problems.length === 0) return result.data;
+
+  for (const issue of result.error?.issues ?? []) {
+    const name = issue.path.map(String).join('.');
+    problems.push(`  ${name}: ${name in input ? issue.message : 'is required'}`);
+  }
+  throw new InvalidSettingsError(['Invalid settings:', ...problems].join('\n'));
+}
+
+/** For a process's first line: print the problem and stop. */
+export function settingsOrExit<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    if (!(error instanceof InvalidSettingsError)) throw error;
+    process.stderr.write(`${error.message}\n`);
+    process.exit(1);
+  }
+}
