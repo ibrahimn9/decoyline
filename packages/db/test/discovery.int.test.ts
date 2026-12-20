@@ -52,7 +52,7 @@ function column(name: string, change: Partial<DiscoveredColumn> = {}): Discovere
   return {
     name,
     typeName: 'text',
-    type: { family: 'text', array: false, range: false, problem: null },
+    type: { family: 'text', array: false, range: false, problem: null, base: 'x', modifier: -1 },
     operatorSchema: 'pg_catalog',
     collation: null,
     nullable: true,
@@ -70,6 +70,8 @@ const table = (name: string, columns: DiscoveredColumn[]): DiscoveredTable => ({
   rowEstimate: 12.4,
   sizeBytes: 8192,
   indexes: [],
+  uniqueSets: [],
+  partitionColumns: [],
   problem: null,
   columns,
 });
@@ -178,7 +180,14 @@ describe('comparing with last time (LLD 2 §3)', () => {
   it('asks again when a column can no longer be copied', async () => {
     await read(table('users', [email]));
     await decide('users.email', { state: 'masked', maskKind: 'email' });
-    const type = { family: 'other' as const, array: false, range: false, problem: 'unknown type' };
+    const type = {
+      family: 'other' as const,
+      array: false,
+      range: false,
+      base: 'x',
+      modifier: -1,
+      problem: 'unknown type',
+    };
     await read(table('users', [{ ...email, type }]));
     expect(await stored('users.email')).toMatchObject({ state: 'needs_review' });
   });
@@ -314,6 +323,8 @@ describe('decisions (FR-COL-04 to FR-COL-06)', () => {
       family: 'other' as const,
       array: false,
       range: false,
+      base: 'x',
+      modifier: -1,
       problem: 'composite type: it can only be left out',
     };
     const unsure = { kind: null, confidence: 0, reason: 'Nothing recognised' };

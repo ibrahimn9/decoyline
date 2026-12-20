@@ -34,7 +34,7 @@ import {
 export interface ColumnToJudge {
   table: string;
   column: string;
-  type: ColumnType;
+  type: Omit<ColumnType, 'base' | 'modifier'>;
   /** Part of a primary key, or of a link's columns on either side. */
   inKey: boolean;
   /** Up to 1,000 values that aren't NULL; the elements of arrays and the ends of ranges. */

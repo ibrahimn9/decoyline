@@ -38,7 +38,7 @@ function shop(change: { indexes?: string[][]; nullable?: boolean } = {}): Discov
   ): Discovery['tables'][number]['columns'][number] => ({
     name,
     typeName: 'bigint',
-    type: { family: 'integer', array: false, range: false, problem: null },
+    type: { family: 'integer', array: false, range: false, problem: null, base: 'x', modifier: -1 },
     operatorSchema: 'pg_catalog',
     collation: null,
     nullable,
@@ -56,6 +56,8 @@ function shop(change: { indexes?: string[][]; nullable?: boolean } = {}): Discov
     partitioned: false,
     keyColumns: ['id'],
     indexes: [],
+    uniqueSets: [],
+    partitionColumns: [],
     rowEstimate: 10,
     sizeBytes: 8192,
     problem: null,

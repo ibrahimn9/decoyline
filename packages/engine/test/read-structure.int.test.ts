@@ -42,11 +42,46 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
     expect(table('crm', 'customers').rowEstimate).toBe(301);
   });
 
+  it('knows the plain type and the length behind arrays, ranges and domains', () => {
+    const type = (name: string) => {
+      const found = column('types', 'scalars', name)?.type;
+      return [found?.base, found?.modifier];
+    };
+    expect(type('c_varchar')).toEqual(['varchar', 44]);
+    expect(type('c_numeric')).toEqual(['numeric', ((20 << 16) | 6) + 4]);
+    expect(type('c_domain')).toEqual(['text', -1]);
+    expect(type('c_tsrange')).toEqual(['timestamp', -1]);
+    expect(type('c_int8multirange')).toEqual(['int8', -1]);
+    expect(column('types', 'arrays', 'a_bigint')?.type).toMatchObject({
+      base: 'int8',
+      array: true,
+    });
+    expect(structure.firstLabels.get('types.mood')).toBe('calm');
+  });
+
+  it('lists what must not repeat, what chooses a partition, and simple checks', () => {
+    expect(table('crm', 'customers').uniqueSets).toEqual([['id'], ['email']]);
+    expect(table('crm', 'addresses').uniqueSets).toEqual([['id'], ['id', 'customer_id']]);
+    expect(table('sales', 'orders').partitionColumns).toEqual(['placed_on']);
+    expect(table('crm', 'customers').partitionColumns).toEqual([]);
+    const checks = structure.checks.map(({ table: name, column: on }) => `${name}.${on}`);
+    expect(checks).toContain('order_lines.quantity');
+    expect(checks).toContain('attachments.subject_type');
+    expect(checks).toContain('mandatory.m_checked');
+  });
+
   it('reads what masking needs to know about a column', () => {
     expect(column('crm', 'customers', 'email')).toEqual({
       name: 'email',
       typeName: 'text',
-      type: { family: 'text', array: false, range: false, problem: null },
+      type: {
+        family: 'text',
+        base: 'text',
+        modifier: -1,
+        array: false,
+        range: false,
+        problem: null,
+      },
       operatorSchema: 'pg_catalog',
       collation: ['pg_catalog', 'default'],
       nullable: false,
@@ -63,6 +98,8 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
     });
     expect(column('types', 'arrays', 'a_domain')?.type).toEqual({
       family: 'text',
+      base: 'text',
+      modifier: -1,
       array: true,
       range: false,
       problem: null,
@@ -144,6 +181,7 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
   it('shows no value outside the text of a definition (BR-31)', () => {
     const shown = {
       ...structure,
+      checks: structure.checks.map(({ name }) => name),
       definitions: structure.definitions.map(({ kind, identity }) => [kind, identity]),
     };
     expect(searchText(JSON.stringify(shown), 'structure')).toEqual([]);

@@ -59,6 +59,16 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
         CREATE TABLE own_types (made_up bare, made_up_list bare[]);
 
         CREATE TABLE no_columns ();
+
+        CREATE FUNCTION own_rule(text) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true';
+        CREATE DOMAIN code AS varchar(12);
+        CREATE DOMAIN short_code AS code;
+        CREATE TABLE unrepeated (gone integer, a text CHECK (a <> ''), b text CHECK (own_rule(b)),
+          c text, d text, e short_code, f code[], CHECK (a <> b));
+        ALTER TABLE unrepeated DROP COLUMN gone;
+        CREATE UNIQUE INDEX one ON unrepeated (lower(a)) INCLUDE (d);
+        CREATE UNIQUE INDEX two ON unrepeated (b) WHERE c IS NULL;
+        CREATE INDEX three ON unrepeated (c);
       `),
     );
     structure = await withSource(
@@ -79,6 +89,25 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
     const indexes = (name: string) => structure.tables.find((t) => t.name === name)?.indexes;
     expect(indexes('indexed')).toEqual([['a', 'b'], ['c']]);
     expect(indexes('twice')).toEqual([]);
+  });
+
+  it('finds what must not repeat behind expressions and conditions', () => {
+    const table = structure.tables.find(({ name }) => name === 'unrepeated');
+    expect(table?.uniqueSets).toEqual([['a'], ['b', 'c']]);
+    expect(table?.columns.slice(-2).map(({ type }) => type.modifier)).toEqual([16, 16]);
+  });
+
+  it('lists only checks of one column that PostgreSQL decides by itself', () => {
+    const checks = structure.checks.filter(({ table }) => table === 'unrepeated');
+    expect(checks).toEqual([
+      {
+        schema: 'public',
+        table: 'unrepeated',
+        column: 'a',
+        name: 'unrepeated_a_check',
+        expression: "(a <> ''::text)",
+      },
+    ]);
   });
 
   it('lists a link the source does not check', () => {

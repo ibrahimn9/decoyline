@@ -137,7 +137,14 @@ describe('sampling', () => {
   const textColumn = (name: string) => ({
     name,
     typeName: 'text',
-    type: { family: 'text' as const, array: false, range: false, problem: null },
+    type: {
+      family: 'text' as const,
+      array: false,
+      range: false,
+      problem: null,
+      base: 'text',
+      modifier: -1,
+    },
     operatorSchema: 'pg_catalog',
     collation: null,
     nullable: true,
@@ -152,6 +159,8 @@ describe('sampling', () => {
     rowEstimate: 0,
     sizeBytes,
     indexes: [],
+    uniqueSets: [],
+    partitionColumns: [],
     problem: null,
     columns: [],
   });

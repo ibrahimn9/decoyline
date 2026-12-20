@@ -30,6 +30,10 @@ export interface Table {
   partitioned: boolean;
   /** Empty when there is no primary key (BR-26). */
   keyColumns: string[];
+  /** The columns that must not repeat together, for each unique index, partial ones included. */
+  uniqueSets: string[][];
+  /** The columns that choose a partition. */
+  partitionColumns: string[];
   /** The columns each usable index starts with, up to its first expression. */
   indexes: string[][];
   rowEstimate: number;
@@ -60,6 +64,16 @@ export interface Link {
   indexed: boolean;
 }
 
+/** A rule about one column, which PostgreSQL's own functions can decide. */
+export interface Check {
+  schema: string;
+  table: string;
+  column: string;
+  name: string;
+  /** SQL written by PostgreSQL. It can hold a value someone typed, so it stays in memory. */
+  expression: string;
+}
+
 export interface Structure {
   version: number;
   tables: Table[];
@@ -67,6 +81,9 @@ export interface Structure {
   notCopied: NotCopied[];
   /** Their text can hold personal data: it stays in memory (ADR-017). */
   definitions: Definition[];
+  checks: Check[];
+  /** The first value of each enum, by the name of the column's type. In memory only too. */
+  firstLabels: ReadonlyMap<string, string>;
 }
 
 /** Kinds of index that find one value quickly. BRIN and GIN don't, for a plain column. */
@@ -97,6 +114,21 @@ SELECT c.oid::integer AS id, n.nspname::text AS schema, c.relname::text AS name,
              JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = key.number
              WHERE k.conrelid = c.oid AND k.contype = 'p' ORDER BY key.position) AS "keyColumns",
        (SELECT coalesce(json_agg(columns), '[]')
+        FROM (SELECT json_agg(a.attname ORDER BY a.attnum) AS columns
+              FROM pg_index i JOIN pg_attribute a ON a.attrelid = c.oid
+                -- What an expression reads is only in pg_depend. Columns of INCLUDE don't count.
+                AND coalesce(array_position(i.indkey::smallint[], a.attnum) < i.indnkeyatts,
+                  EXISTS (SELECT FROM pg_depend d
+                          WHERE d.classid = 'pg_class'::regclass AND d.objid = i.indexrelid
+                            AND d.refclassid = 'pg_class'::regclass AND d.refobjid = c.oid
+                            AND d.refobjsubid = a.attnum))
+              WHERE i.indrelid = c.oid AND i.indisunique AND a.attnum > 0
+              GROUP BY i.indexrelid ORDER BY i.indexrelid) sets) AS "uniqueSets",
+       ARRAY(SELECT a.attname::text
+             FROM pg_partitioned_table p JOIN pg_attribute a ON a.attrelid = c.oid
+             WHERE p.partrelid = c.oid AND a.attnum = ANY (p.partattrs::smallint[])
+             ORDER BY a.attnum) AS "partitionColumns",
+       (SELECT coalesce(json_agg(columns), '[]')
         FROM (SELECT json_agg(a.attname ORDER BY key.position) AS columns
               FROM pg_index i, unnest(i.indkey::smallint[]) WITH ORDINALITY AS key (number, position)
               JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = key.number
@@ -114,7 +146,7 @@ ORDER BY n.nspname, c.relname`;
 
 const COLUMNS = `
 SELECT a.attrelid::integer AS "tableId", a.attname::text AS name, a.atttypid::integer AS "typeId",
-       format_type(a.atttypid, a.atttypmod) AS "typeName",
+       format_type(a.atttypid, a.atttypmod) AS "typeName", a.atttypmod AS modifier,
        (SELECT ARRAY[n.nspname::text, o.collname::text]
         FROM pg_collation o JOIN pg_namespace n ON n.oid = o.collnamespace
         WHERE o.oid = a.attcollation) AS collation,
@@ -132,6 +164,9 @@ SELECT t.oid::integer AS oid, n.nspname::text AS schema, t.typname::text AS name
        CASE WHEN t.typcategory = 'A' THEN t.typelem
             WHEN t.typtype = 'd' THEN t.typbasetype
             ELSE coalesce(r.rngsubtype, 0) END::integer AS inner,
+       t.typtypmod AS modifier,
+       (SELECT l.enumlabel::text FROM pg_enum l WHERE l.enumtypid = t.oid
+        ORDER BY l.enumsortorder LIMIT 1) AS "firstLabel",
        e.extname::text AS extension
 FROM pg_type t
 JOIN pg_namespace n ON n.oid = t.typnamespace
@@ -180,12 +215,29 @@ WHERE k.contype = 'f' AND k.conparentid = 0) link
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 2, 3, 4`;
 
+/** A function someone wrote isn't run in production, so a rule that calls one isn't listed. */
+const CHECKS = `
+SELECT n.nspname::text AS schema, c.relname::text AS "table", a.attname::text AS "column",
+       k.conname::text AS name, pg_get_expr(k.conbin, k.conrelid) AS expression
+FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
+WHERE k.contype = 'c' AND cardinality(k.conkey) = 1 AND c.oid = ANY ($1::oid[])
+  AND NOT EXISTS (
+    SELECT FROM pg_depend d
+    WHERE d.classid = 'pg_constraint'::regclass AND d.objid = k.oid
+      AND d.refclassid IN ('pg_proc'::regclass, 'pg_operator'::regclass)
+      AND NOT EXISTS (SELECT FROM pg_depend e
+                      WHERE e.classid = d.refclassid AND e.objid = d.refobjid AND e.deptype = 'e'))
+ORDER BY 1, 2, 3, 4`;
+
 interface TableRow extends Omit<Table, 'columns'> {
   id: number;
 }
 interface ColumnRow extends Omit<Column, 'type' | 'operatorSchema'> {
   tableId: number;
   typeId: number;
+  modifier: number;
 }
 interface LinkRow extends Omit<Link, 'child' | 'parent'> {
   childId: number;
@@ -208,12 +260,16 @@ export async function readStructure({ client, version }: SourceSession): Promise
   const tables = new Map<number, Table>(
     tableRows.map(({ id, ...table }) => [id, { ...table, columns: [] }]),
   );
-  for (const { tableId, typeId, ...column } of await rows<ColumnRow>(client, COLUMNS, [
+  const firstLabels = new Map<string, string>();
+  for (const { tableId, typeId, modifier, ...column } of await rows<ColumnRow>(client, COLUMNS, [
     [...tables.keys()],
   ])) {
+    const type = describeType(typeId, types);
+    const label = firstLabelOf(typeId, types);
+    if (label !== null) firstLabels.set(column.typeName, label);
     tables.get(tableId)?.columns.push({
       ...column,
-      type: describeType(typeId, types),
+      type: modifier < 0 ? type : { ...type, modifier },
       operatorSchema: operatorSchema(typeId, types),
     });
   }
@@ -237,5 +293,12 @@ export async function readStructure({ client, version }: SourceSession): Promise
     links,
     notCopied: await readNotCopied(client),
     definitions: await readDefinitions(client),
+    checks: await rows<Check>(client, CHECKS, [[...tables.keys()]]),
+    firstLabels,
   };
+}
+
+function firstLabelOf(oid: number, types: ReadonlyMap<number, TypeRow>): string | null {
+  const type = types.get(oid);
+  return type?.kind === 'd' ? firstLabelOf(type.inner, types) : (type?.firstLabel ?? null);
 }

@@ -5,7 +5,7 @@ export type { SourceAddress, SourceErrorCode, SourceSession, TlsMode } from './s
 export type { Definition } from './definitions.ts';
 export type { NotCopied } from './not-copied.ts';
 export { readStructure } from './read.ts';
-export type { Column, Link, Structure, Table, TableName } from './read.ts';
+export type { Check, Column, Link, Structure, Table, TableName } from './read.ts';
 export { sampleColumn } from './sample.ts';
 export type { Sample } from './sample.ts';
 export { ALLOWED_EXTENSIONS } from '../types.ts';

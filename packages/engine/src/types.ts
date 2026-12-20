@@ -17,6 +17,10 @@ export type Family =
 
 export interface ColumnType {
   family: Family;
+  /** PostgreSQL's own name of the plain type inside arrays, ranges and domains: `varchar`. */
+  base: string;
+  /** Its length or precision, as PostgreSQL stores it (`atttypmod`); -1 for none. */
+  modifier: number;
   array: boolean;
   range: boolean;
   /** Why the column can only be left out, if so (BR-10, LLD 4 §5). */
@@ -113,6 +117,10 @@ export interface TypeRow {
   kind: string;
   /** The element of an array, the base of a domain or the subtype of a range; otherwise 0. */
   inner: number;
+  /** The length or precision a domain sets; -1 for none. */
+  modifier: number;
+  /** The first value of an enum: its blank (BR-12). */
+  firstLabel: string | null;
   array: boolean;
   extension: string | null;
 }
@@ -132,6 +140,8 @@ export function operatorSchema(oid: number, types: ReadonlyMap<number, TypeRow>)
 export function describeType(oid: number, types: ReadonlyMap<number, TypeRow>): ColumnType {
   const plain = (family: Family, problem: string | null = null): ColumnType => ({
     family,
+    base: types.get(oid)?.name ?? '',
+    modifier: -1,
     array: false,
     range: false,
     problem,
@@ -155,8 +165,10 @@ export function describeType(oid: number, types: ReadonlyMap<number, TypeRow>): 
       const family = type.schema === 'pg_catalog' ? BUILT_IN[type.name] : undefined;
       return family ? plain(family) : plain('other', 'unknown type');
     }
-    case 'd':
-      return describeType(type.inner, types);
+    case 'd': {
+      const inner = describeType(type.inner, types);
+      return type.modifier < 0 ? inner : { ...inner, modifier: type.modifier };
+    }
     case 'e':
       return plain('enum');
     case 'r':
