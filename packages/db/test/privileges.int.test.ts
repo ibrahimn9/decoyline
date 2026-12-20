@@ -178,6 +178,7 @@ describe("the two accounts' rights (LLD 1)", () => {
         { account: 'decoyline_api', name: 'request_refresh(uuid,uuid)' },
         { account: 'decoyline_api', name: 'request_refresh_cancel(uuid)' },
         { account: 'decoyline_api', name: 'request_source_read(uuid)' },
+        { account: 'decoyline_api', name: 'request_source_removal(uuid,uuid)' },
         { account: 'decoyline_api', name: 'request_withdraw(uuid,text)' },
         { account: 'decoyline_worker', name: 'current_rules(uuid)' },
         { account: 'decoyline_worker', name: 'request_plan(uuid)' },

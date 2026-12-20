@@ -103,3 +103,64 @@ export function connectPool(
 }
 
 export type { Pool } from 'pg';
+
+/** What is left of a source that is being removed, for the worker (FR-SRC-07). */
+export interface SourceToRemove {
+  name: string;
+  /** Its refresh hasn't stopped yet: it still owns an unfinished master. */
+  running: boolean;
+  copies: { database: string; login: string }[];
+  masters: string[];
+}
+
+export async function findSourceToRemove(
+  pool: pg.Pool,
+  sourceId: string,
+): Promise<SourceToRemove | undefined> {
+  return inTransaction(pool, async (client) => {
+    const { rows } = await client.query<{ name: string; running: boolean }>(
+      `SELECT name, EXISTS (SELECT FROM refreshes r WHERE r.source_id = s.id
+                            AND r.state IN ('queued', 'reading', 'building', 'checking')) AS running
+       FROM sources s WHERE id = $1 AND removing_at IS NOT NULL`,
+      [sourceId],
+    );
+    const found = rows[0];
+    if (!found) return undefined;
+    // From now on nothing hands them out, and tidying deletes what it meets of them.
+    await client.query(
+      `UPDATE copies SET state = 'expired', password_verifier = NULL
+       WHERE source_id = $1 AND state IN ('requested', 'ready', 'closed', 'failed')`,
+      [sourceId],
+    );
+    const copies = await client.query<{ database: string; login: string }>(
+      `SELECT database_name AS database, login_name AS login FROM copies
+       WHERE source_id = $1 AND state <> 'deleted' ORDER BY id`,
+      [sourceId],
+    );
+    const masters = await client.query<{ name: string }>(
+      `SELECT master_name AS name FROM refreshes
+       WHERE source_id = $1 AND master_name IS NOT NULL ORDER BY id`,
+      [sourceId],
+    );
+    return {
+      ...found,
+      copies: copies.rows,
+      masters: masters.rows.map(({ name }) => name),
+    };
+  });
+}
+
+/** The last step: the source, its secrets and rules, and all that depends on them. History stays. */
+export async function deleteSource(pool: pg.Pool, sourceId: string): Promise<void> {
+  await inTransaction(pool, async (client) => {
+    const { rows } = await client.query<{ name: string }>(
+      'DELETE FROM sources WHERE id = $1 AND removing_at IS NOT NULL RETURNING name',
+      [sourceId],
+    );
+    if (!rows[0]) return;
+    await client.query(
+      `INSERT INTO history (source_id, action, subject) VALUES ($1, 'source.removed', $2)`,
+      [sourceId, rows[0].name],
+    );
+  });
+}

@@ -4,6 +4,7 @@ import { endpoint } from '../http/endpoint.ts';
 import type { Endpoint } from '../http/endpoint.ts';
 import { peopleEndpoints } from './people.ts';
 import { sessionEndpoints } from './session.ts';
+import { sourceEndpoints } from './sources.ts';
 
 const health = endpoint({
   method: 'GET',
@@ -15,4 +16,9 @@ const health = endpoint({
 });
 
 /** Every endpoint of LLD 6 §2. A route that isn't here doesn't exist (ADR-026). */
-export const ENDPOINTS: readonly Endpoint[] = [health, ...sessionEndpoints, ...peopleEndpoints];
+export const ENDPOINTS: readonly Endpoint[] = [
+  health,
+  ...sessionEndpoints,
+  ...peopleEndpoints,
+  ...sourceEndpoints,
+];

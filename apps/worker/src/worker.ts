@@ -8,6 +8,7 @@ import { makeCopy } from './tasks/make-copy.ts';
 import { makePlanOf } from './tasks/make-plan.ts';
 import { readSource } from './tasks/read-source.ts';
 import { refresh } from './tasks/refresh.ts';
+import { removeSource } from './tasks/remove-source.ts';
 
 /** Job payloads hold ids and numbers only. */
 const from = (payload: unknown, name: string): unknown =>
@@ -78,6 +79,7 @@ export async function startWorker(
         makePlanOf(context, idFrom(payload, 'plan_id'), abortSignal),
       change_mask_key: (payload) =>
         changeMaskKey(context, idFrom(payload, 'source_id'), numberFrom(payload, 'version')),
+      remove_source: (payload) => removeSource(context, idFrom(payload, 'source_id')),
     }),
     run(2, {
       make_copy: (payload, { abortSignal }) =>

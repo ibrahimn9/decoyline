@@ -50,12 +50,27 @@ export { addLink, decideLink, removeLink, requestPlan, saveSlice } from './slice
 export type { LinkMode, NewLink, SliceDecision } from './slices.ts';
 export {
   connectPool,
+  deleteSource,
   findSource,
+  findSourceToRemove,
   keepFirstMaskKey,
   replaceMaskKey,
   requestMaskKey,
 } from './sources.ts';
-export type { Pool, SourceRow } from './sources.ts';
+export type { Pool, SourceRow, SourceToRemove } from './sources.ts';
+export {
+  askToRead,
+  changeSource,
+  createSource,
+  createToken,
+  findSourceView,
+  listSources,
+  listTokens,
+  requestSourceRemoval,
+  revokeToken,
+  sourceProblems,
+} from './sources-api.ts';
+export type { SourceAddressRow, SourceProblems, SourceView, TokenRow } from './sources-api.ts';
 export {
   acceptInvitation,
   changePerson,

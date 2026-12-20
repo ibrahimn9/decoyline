@@ -125,7 +125,7 @@ export async function sourcesOf(
   const { rows } = await pool.query<{ id: string; name: string; role: SourceRole | 'admin' }>(
     `SELECT s.id, s.name, CASE WHEN $2 THEN 'admin' ELSE r.role::text END AS role
      FROM sources s LEFT JOIN source_roles r ON r.source_id = s.id AND r.person_id = $1
-     WHERE $2 OR r.role IS NOT NULL ORDER BY s.name, s.id`,
+     WHERE ($2 OR r.role IS NOT NULL) AND s.removing_at IS NULL ORDER BY s.name, s.id`,
     [caller.personId, caller.isAdmin],
   );
   return rows;
