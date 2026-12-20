@@ -23,6 +23,8 @@ export interface ColumnType {
   modifier: number;
   array: boolean;
   range: boolean;
+  /** Several ranges in one value. */
+  multirange?: true;
   /** Why the column can only be left out, if so (BR-10, LLD 4 §5). */
   problem: string | null;
 }
@@ -172,8 +174,9 @@ export function describeType(oid: number, types: ReadonlyMap<number, TypeRow>): 
     case 'e':
       return plain('enum');
     case 'r':
-    case 'm':
       return { ...describeType(type.inner, types), range: true };
+    case 'm':
+      return { ...describeType(type.inner, types), range: true, multirange: true };
     case 'c':
       return plain('other', 'composite type: it can only be left out');
     default:

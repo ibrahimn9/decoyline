@@ -1,5 +1,7 @@
 import { createCipheriv } from 'node:crypto';
 
+import { MaskError } from './error.ts';
+
 /**
  * FF1 of NIST SP 800-38G with AES-256, radix 2 and an empty tweak (ADR-006). It turns a number into
  * another one of the same size, and never two into the same.
@@ -48,7 +50,7 @@ export function numberPermutation(
     for (let i = 0; i < size; i += 1) {
       const value = values[i] ?? NaN;
       if (!Number.isSafeInteger(value) || value < 0 || value >= half * half) {
-        throw new RangeError('a key is outside the range that can be remapped');
+        throw new MaskError('a key is outside the range that can be remapped');
       }
       a[i] = Math.floor(value / half);
       b[i] = value % half;

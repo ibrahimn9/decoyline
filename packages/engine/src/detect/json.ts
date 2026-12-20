@@ -4,8 +4,8 @@ import type { Kind } from './kinds.ts';
 import { isCard, isEmail, isFullName, isIban, isIp, isPhone, isSecret, isUuid } from './values.ts';
 
 /** LLD 4 §4: more different keys than this means the keys are data. */
-const MOST_KEYS = 200;
-const DEEPEST = 20;
+export const MOST_KEYS = 200;
+export const DEEPEST = 20;
 
 const TESTS: readonly (readonly [Kind, (value: string) => boolean])[] = [
   ['email', isEmail],
@@ -61,7 +61,7 @@ export function detectJson(values: readonly string[]): Suggestion {
   return { kind: 'json', confidence: 80, reason: parts.join('; ') };
 }
 
-const looksLikeData = (key: string) =>
+export const looksLikeData = (key: string): boolean =>
   isEmail(key) ||
   isPhone(key) ||
   isIban(key) ||
