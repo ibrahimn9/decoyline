@@ -86,7 +86,7 @@ describe.each(testedMajors())('the copies server on PostgreSQL %i', (major) => {
       await untilCleaning();
       await server.sealMaster(name);
       await untilCleaning();
-      const copy = { database: randomName('dl_c_'), login: randomName('dl_u_') };
+      const copy = { database: 'dl_c_cleanercopy', login: 'dl_u_cleanercopy' };
       await server.cloneMaster(name, copy, null);
       await server.placeCopy(copy);
       await server.dropCopy(copy);
