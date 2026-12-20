@@ -125,6 +125,11 @@ const TEXT_TESTS: readonly (readonly [Kind, Test])[] = [
   ['name', isFullName],
 ];
 
+/** Tests that a label hardly ever passes by chance. */
+const UNMISTAKABLE = TEXT_TESTS.filter(([kind]) =>
+  ['email', 'iban', 'card', 'phone', 'ip'].includes(kind),
+);
+
 /** Weaker tests, used only when the column's name already says the same. */
 const CONFIRMING: Partial<Record<Kind, Test>> = {
   name: isOneName,
@@ -350,6 +355,13 @@ function plain(column: ColumnToJudge, values: readonly string[]): Suggestion | n
   if (column.type.family !== 'text' || values.length < ENOUGH_VALUES) return null;
   // A short list of capitalised words can be a list of people.
   if (count(values, mayBeName) / values.length >= 0.2) return null;
+  // One address or number among the labels is enough for doubt.
+  for (const [kind, test] of UNMISTAKABLE) {
+    const matching = count(values, test);
+    if (matching > 0) {
+      return { kind: null, confidence: 0, reason: matchReason(matching, values.length, kind) };
+    }
+  }
   const distinct = new Set(values).size;
   return distinct <= 20 && distinct / values.length <= 0.1
     ? keep(`Only ${distinct} different values in ${values.length}`)

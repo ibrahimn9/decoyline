@@ -24,7 +24,7 @@ Made by `node reports/detection.ts`. 500 invented columns, 200 invented values e
 |---|---|---|---|
 | `customers.contact` | English | email | can’t tell: 79 of 200 values look like email addresses |
 | `payments.last4` | English | card | can’t tell: Nothing recognised |
-| `patients.nhs_no` | English | identifier | can’t tell: Nothing recognised |
+| `patients.nhs_no` | English | identifier | can’t tell: 12 of 200 values look like card numbers |
 | `patients.antecedents` | French | free_text | can’t tell: The name suggests sensitive data: please decide |
 | `ancien.PREN` | French | name | can’t tell: Nothing recognised |
 | `fournisseurs.note_qualite` | French | plain | can’t tell: Nothing recognised |

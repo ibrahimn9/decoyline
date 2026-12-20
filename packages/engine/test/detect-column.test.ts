@@ -138,6 +138,15 @@ describe('suggestions (LLD 2 §4)', () => {
     expect(judge('t.x', values)).toMatchObject({ kind: null });
   });
 
+  it('does not suggest keeping a short list with even one recognisable value', () => {
+    for (const rare of ['owner@example.com', '+33 6 12 34 56 78', 'GB82 WEST 1234 5698 7654 32']) {
+      const values = many(100, (i) => (i === 50 ? rare : (['new', 'paid'][i % 2] ?? '')));
+      const found = judge('orders.status', values);
+      expect(found, rare).toMatchObject({ kind: null });
+      expect(found.reason).toMatch(/^1 of 100 values look like/);
+    }
+  });
+
   it('sees dates of birth without a telling name', () => {
     const births = many(100, (i) => `${1950 + (i % 50)}-03-0${1 + (i % 9)}`);
     expect(judge('t.d', births, 'date')).toMatchObject({ kind: 'date_of_birth', confidence: 60 });
