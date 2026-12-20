@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import pg from 'pg';
 
-import { literal, passwordVerifier, quoteIdent, sql } from '../sql/index.ts';
+import { literal, passwordVerifier, quoteIdent, sql, wholeNumber } from '../sql/index.ts';
 import type { SqlText } from '../sql/index.ts';
 import { VALUE_FORMATS } from '../structure/index.ts';
 
@@ -20,7 +20,7 @@ export const OBJECTS_ROLE = 'dl_objects';
 const LETTERS = 'abcdefghjkmnpqrstvwxyz23456789';
 
 /** Names of databases and accounts are visible to everyone on the server, so they say nothing. */
-export const randomName = (prefix: 'dl_m_' | 'dl_c_' | 'dl_u_'): string =>
+export const randomName = (prefix: 'dl_m_'): string =>
   prefix + Array.from(randomBytes(10), (byte) => LETTERS[byte % LETTERS.length]).join('');
 
 /** How text is stored and sorted. A copy does it like the source. */
@@ -53,7 +53,24 @@ const codeOf = (error: unknown): string => {
 
 /** The account that fills a master is found by its name, also after a crash. */
 export const builderOf = (master: string): string => master.replace(/^dl_m_/, 'dl_b_');
-export const masterOf = (builder: string): string => builder.replace(/^dl_b_/, 'dl_m_');
+
+/**
+ * A copy's database and account share the end of their names. While it is made, or made again, its
+ * database has a name of its own, so that a half-finished one can't be taken for a copy.
+ */
+export const partOf = (name: string): string => name.slice('dl_c_'.length);
+const unfinished = (database: string): string => `dl_r_${partOf(database)}`;
+
+export interface CopyNames {
+  /** `dl_c_…` */
+  database: string;
+  /** `dl_u_…` */
+  login: string;
+}
+
+/** What PostgreSQL stores for a password, and nothing that could be a password itself. */
+const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+$/;
+const COPY_CONNECTIONS = 20;
 
 export interface Builder {
   name: string;
@@ -87,7 +104,7 @@ export class CopiesServer {
       sql`SELECT current_setting('server_version_num')::integer / 10000 AS version,
                  rolsuper OR (rolcreatedb AND rolcreaterole) AS "canCreate",
                  ARRAY(SELECT datname::text FROM pg_database d
-                       WHERE datallowconn AND datname !~ '^dl_[mc]_'
+                       WHERE datallowconn AND datname !~ '^dl_[mcr]_'
                          AND has_database_privilege('public', d.oid, 'CONNECT')
                        ORDER BY 1) AS open
           FROM pg_roles WHERE rolname = current_user`,
@@ -198,8 +215,7 @@ export class CopiesServer {
   /** Ends every session of the builder and removes its account. Also when it's gone already. */
   async dropBuilder(database: string): Promise<void> {
     const name = builderOf(database);
-    const { rows } = await this.#query(sql`SELECT FROM pg_roles WHERE rolname = $1`, [name]);
-    if (rows.length === 0) return;
+    if (!(await this.#hasRole(name))) return;
     const role = quoteIdent(name);
     await this.#query(sql`ALTER ROLE ${role} NOLOGIN`);
     await this.#endSessions(sql`usename = $1`, [name]);
@@ -232,22 +248,113 @@ export class CopiesServer {
     await this.#query(sql`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   }
 
-  /** Every master, copy and account of ours that is here, whatever our own database says. */
-  async leftovers(): Promise<{ databases: string[]; accounts: string[] }> {
-    const { rows } = await this.#query<{ databases: string[]; accounts: string[] }>(
-      sql`SELECT ARRAY(SELECT datname::text FROM pg_database
-                       WHERE datname ~ '^dl_[mc]_' ORDER BY 1) AS databases,
-                 ARRAY(SELECT rolname::text FROM pg_roles
-                       WHERE rolname ~ '^dl_[bu]_' ORDER BY 1) AS accounts`,
+  /**
+   * Makes a closed copy of a master, beside the one that may be in use already, and the account it
+   * belongs to. Works again if it was half done. Nobody can open it before `placeCopy`.
+   */
+  async cloneMaster(
+    master: string,
+    { database, login }: CopyNames,
+    verifier: string | null,
+  ): Promise<void> {
+    const clone = unfinished(database);
+    const [name, role] = [quoteIdent(clone), quoteIdent(login)];
+    await this.dropDatabase(clone);
+    if (!(await this.#hasRole(login))) {
+      await this.#query(
+        sql`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+            CONNECTION LIMIT ${wholeNumber(COPY_CONNECTIONS)}`,
+      );
+    }
+    await this.#joinRole(login);
+    if (verifier !== null) await this.setPassword(login, verifier);
+    // Closed from its first moment: every other account could open it until the next statement.
+    await this.#query(
+      sql`CREATE DATABASE ${name} TEMPLATE ${quoteIdent(master)} STRATEGY wal_log
+          OWNER ${role} ALLOW_CONNECTIONS false`,
     );
-    return rows[0] ?? { databases: [], accounts: [] };
+    await this.#query(sql`REVOKE ALL ON DATABASE ${name} FROM PUBLIC`);
+    await this.#query(sql`ALTER DATABASE ${name} WITH ALLOW_CONNECTIONS true`);
+    // The owner can then change tables and run migrations (FR-CPY-03). Schemas first: PostgreSQL
+    // gives a function only to an account that may create one in the same schema.
+    const objects = quoteIdent(OBJECTS_ROLE);
+    await this.#inside(
+      clone,
+      sql`DO $$ DECLARE one regnamespace; BEGIN
+            FOR one IN SELECT oid FROM pg_namespace WHERE nspowner = ${literal(OBJECTS_ROLE)}::regrole
+            LOOP
+              EXECUTE format('ALTER SCHEMA %s OWNER TO %I', one, ${literal(login)});
+            END LOOP;
+          END $$`,
+      sql`REASSIGN OWNED BY ${objects} TO ${role}`,
+    );
+    await this.#query(sql`ALTER DATABASE ${name} WITH ALLOW_CONNECTIONS false`);
+  }
+
+  /** Puts a finished clone in its place, instead of the one before it, and opens it. */
+  async placeCopy({ database, login }: CopyNames): Promise<void> {
+    const clone = quoteIdent(unfinished(database));
+    await this.#endSessions(sql`datname = $1`, [unfinished(database)]);
+    await this.dropDatabase(database);
+    await this.#query(sql`ALTER DATABASE ${clone} RENAME TO ${quoteIdent(database)}`);
+    await this.#query(sql`ALTER DATABASE ${quoteIdent(database)} WITH ALLOW_CONNECTIONS true`);
+    await this.#query(sql`ALTER ROLE ${quoteIdent(login)} LOGIN`);
+  }
+
+  async setPassword(login: string, verifier: string): Promise<void> {
+    if (!VERIFIER.test(verifier)) throw new CopiesError('This isn’t the hash of a password.');
+    await this.#query(sql`ALTER ROLE ${quoteIdent(login)} PASSWORD ${literal(verifier)}`);
+  }
+
+  /** Nobody can use it any more, and whoever does is thrown out. It isn't deleted. */
+  async closeCopy({ database, login }: CopyNames): Promise<void> {
+    if (await this.#hasRole(login)) {
+      await this.#query(sql`ALTER ROLE ${quoteIdent(login)} NOLOGIN`);
+      await this.#endSessions(sql`usename = $1`, [login]);
+    }
+    if (await this.hasDatabase(database)) {
+      await this.#query(sql`ALTER DATABASE ${quoteIdent(database)} WITH ALLOW_CONNECTIONS false`);
+      await this.#endSessions(sql`datname = $1`, [database]);
+    }
+  }
+
+  /** Really deletes it, with its account (FR-CPY-06). Works again if it was half done. */
+  async dropCopy(copy: CopyNames): Promise<void> {
+    await this.closeCopy(copy);
+    await this.dropDatabase(unfinished(copy.database));
+    await this.dropDatabase(copy.database);
+    if (await this.#hasRole(copy.login)) {
+      await this.#query(sql`DROP ROLE ${quoteIdent(copy.login)}`);
+    }
+  }
+
+  /** Deletes a clone that was never finished. */
+  async dropUnfinished({ database }: CopyNames): Promise<void> {
+    await this.dropDatabase(unfinished(database));
+  }
+
+  async #hasRole(name: string): Promise<boolean> {
+    const { rows } = await this.#query(sql`SELECT FROM pg_roles WHERE rolname = $1`, [name]);
+    return rows.length > 0;
+  }
+
+  /** Every database and account of ours that is here, whatever our own database says. */
+  async leftovers(): Promise<{ name: string; open: boolean }[]> {
+    const { rows } = await this.#query<{ name: string; open: boolean }>(
+      sql`SELECT datname::text AS name, datallowconn AS open
+          FROM pg_database WHERE datname ~ '^dl_[mcr]_'
+          UNION ALL
+          SELECT rolname::text, rolcanlogin FROM pg_roles WHERE rolname ~ '^dl_[bu]_'
+          ORDER BY 1`,
+    );
+    return rows;
   }
 
   /** Bytes of all masters and copies. PostgreSQL can't say how much room the disk has. */
   async usedBytes(): Promise<number> {
     const { rows } = await this.#query<{ size: number }>(
       sql`SELECT coalesce(sum(pg_database_size(oid)), 0)::float8 AS size
-          FROM pg_database WHERE datname ~ '^dl_[mc]_'`,
+          FROM pg_database WHERE datname ~ '^dl_[mcr]_'`,
     );
     return rows[0]?.size ?? 0;
   }

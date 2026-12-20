@@ -1,20 +1,14 @@
-import { spawn } from 'node:child_process';
-import type { ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { fileURLToPath } from 'node:url';
 
 import { cancelRefresh, requestRefresh } from '@decoyline/db';
 import type { LeakReport } from '@decoyline/engine/check';
 import { columnId } from '@decoyline/engine/plan';
 import { quoteIdent, sql } from '@decoyline/engine/sql';
-import { PG_TOOLS, searchDatabase, searchText, urlFor, withClient } from '@decoyline/testing';
+import { searchDatabase, searchText, withClient } from '@decoyline/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Harness } from './support.ts';
+import { WorkerProcess } from './worker-process.ts';
 
 let at: Harness;
 let sourceId: string;
@@ -279,7 +273,7 @@ describe('a refresh as a job (LLD 5 §1)', () => {
     await at.start();
     await at.stop();
     expect(await present()).toContain('dl_m_somebodys');
-    expect(at.log.join('')).toContain('a master we have no record of');
+    expect(at.log.join('')).toContain('has a master we have no record of');
     await withClient(at.copies.adminUrl, (admin) =>
       admin.query(sql`DROP DATABASE ${quoteIdent('dl_m_somebodys')}`),
     );
@@ -296,15 +290,10 @@ describe('a refresh as a job (LLD 5 §1)', () => {
   });
 });
 
-const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url));
-
 /** LLD 5 §5. The worker is a process of its own here, and is killed without a warning. */
 describe('a worker that dies', () => {
-  let secrets: string;
-  let child: ChildProcess | undefined;
+  let worker: WorkerProcess | undefined;
   beforeAll(async () => {
-    secrets = await mkdtemp(join(tmpdir(), 'decoyline-crash-'));
-    await writeFile(join(secrets, 'seal.key'), at.sealKeyFile, { mode: 0o600 });
     // Says when a step begins, at the moment it is recorded.
     await withClient(at.meta.adminUrl, (admin) =>
       admin.query(`
@@ -315,28 +304,10 @@ describe('a worker that dies', () => {
           WHEN (OLD.step IS DISTINCT FROM NEW.step) EXECUTE FUNCTION tell_step()`),
     );
   });
-  afterEach(() => child?.kill('SIGKILL'));
+  afterEach(() => worker?.kill());
   afterAll(async () => {
-    await rm(secrets, { recursive: true });
     await withClient(at.meta.adminUrl, (admin) => admin.query('DROP FUNCTION tell_step() CASCADE'));
   });
-
-  const spawnWorker = (): ChildProcess =>
-    spawn(process.execPath, [MAIN], {
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: process.env.HOME ?? '',
-        DATABASE_URL: urlFor(at.meta.adminUrl, {
-          user: 'decoyline_worker',
-          password: 'worker_test',
-        }),
-        SEAL_PRIVATE_KEY_FILE: join(secrets, 'seal.key'),
-        COPIES_URL: at.copies.workerUrl,
-        COPIES_DISK_GB: '100',
-        PG_TOOLS_DIR: PG_TOOLS,
-      },
-      stdio: 'ignore',
-    });
 
   /** Kills the worker so many milliseconds after a step began. */
   const CRASHES = [
@@ -360,8 +331,7 @@ describe('a worker that dies', () => {
     async () => {
       const before = await released();
       for (const [step, after] of CRASHES) {
-        child = spawnWorker();
-        const gone = once(child, 'exit');
+        worker = await WorkerProcess.start(at);
         const id = await withClient(at.meta.adminUrl, async (admin) => {
           await admin.query('LISTEN step');
           const reached = new Promise<void>((resolve) => {
@@ -372,8 +342,7 @@ describe('a worker that dies', () => {
           const asked = await request();
           await reached;
           if (after > 0) await sleep(after);
-          child?.kill('SIGKILL');
-          await gone;
+          await worker?.kill();
           return asked;
         });
         const place = `${step} after ${after} ms`;
@@ -406,14 +375,12 @@ describe('a worker that dies', () => {
 
   it('doesn’t block the source for the next worker', async () => {
     // graphile-worker keeps the jobs of a dead worker locked for four hours.
-    child = spawnWorker();
-    const gone = once(child, 'exit');
+    worker = await WorkerProcess.start(at);
     await withClient(at.source.adminUrl, async (admin) => {
       await admin.query('BEGIN; LOCK TABLE crm.customers');
       const id = await request();
       await until(id, ({ step }) => step === 'choose');
-      child?.kill('SIGKILL');
-      await gone;
+      await worker?.kill();
       await admin.query('ROLLBACK');
     });
     await at.start();

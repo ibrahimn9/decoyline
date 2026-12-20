@@ -131,6 +131,22 @@ export async function withClient<T>(
   }
 }
 
+/** A connection that stays open, to see what happens to it. */
+export async function openSession(url: string) {
+  const client = new pg.Client({ connectionString: url });
+  // PostgreSQL ended it, or the network did. Without a listener, the process would end.
+  const ended = new Promise<void>((resolve) => {
+    client.on('error', () => {
+      resolve();
+    });
+  });
+  await client.connect();
+  return { client, ended, close: () => client.end().catch(() => undefined) };
+}
+
+export type Client = pg.Client;
+export type Row = pg.QueryResultRow;
+
 /** The SQLSTATE a statement fails with, or undefined if it works. */
 export async function failureCode(attempt: Promise<unknown>): Promise<string | undefined> {
   try {

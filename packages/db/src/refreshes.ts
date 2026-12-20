@@ -6,7 +6,16 @@ import pg from 'pg';
 import type { Decider } from './decisions.ts';
 import { inTransaction } from './transaction.ts';
 
-export type RequestErrorCode = 'not_found' | 'no_slice' | 'refresh_running' | 'not_running';
+export type RequestErrorCode =
+  | 'not_found'
+  | 'no_slice'
+  | 'refresh_running'
+  | 'not_running'
+  | 'reason_required'
+  | 'no_checked_refresh'
+  | 'copy_limit_reached'
+  | 'out_of_range'
+  | 'name_in_use';
 
 /** A request that can't be done now. Nothing was saved. */
 export class RequestError extends Error {

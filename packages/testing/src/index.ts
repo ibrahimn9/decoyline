@@ -4,12 +4,13 @@ export {
   DEFAULT_MAJOR,
   IMAGES,
   failureCode,
+  openSession,
   startPostgres,
   testedMajors,
   urlFor,
   withClient,
 } from './postgres.ts';
-export type { PostgresMajor, PostgresOptions, TestPostgres } from './postgres.ts';
+export type { Client, PostgresMajor, Row, PostgresOptions, TestPostgres } from './postgres.ts';
 export { PG_TOOLS, startCopiesServer, startSampleSource } from './sample-source.ts';
 export type { SampleSource, TestCopies } from './sample-source.ts';
 export {

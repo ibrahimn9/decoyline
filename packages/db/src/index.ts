@@ -1,3 +1,19 @@
+export {
+  changeCopy,
+  copyFates,
+  deleteCopy,
+  endCopies,
+  failCopy,
+  findCopyToMake,
+  forgetVerifier,
+  handOutCopy,
+  markDeleted,
+  renewCopyPassword,
+  requestCopy,
+  resetCopy,
+  withdrawRefresh,
+} from './copies.ts';
+export type { CopyFate, CopyOwner, CopyToMake, Credentials, NewCopy } from './copies.ts';
 export { decideColumns, decideObject, DecisionError, undoColumnDecision } from './decisions.ts';
 export type {
   ColumnDecision,

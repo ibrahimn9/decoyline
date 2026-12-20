@@ -4,6 +4,7 @@ import type { JobRunnerOptions } from '@decoyline/db';
 import { tidyUp } from './copies.ts';
 import type { CopiesContext } from './copies.ts';
 import { changeMaskKey } from './tasks/change-mask-key.ts';
+import { makeCopy } from './tasks/make-copy.ts';
 import { makePlanOf } from './tasks/make-plan.ts';
 import { readSource } from './tasks/read-source.ts';
 import { refresh } from './tasks/refresh.ts';
@@ -78,6 +79,12 @@ export async function startWorker(
       change_mask_key: (payload) =>
         changeMaskKey(context, idFrom(payload, 'source_id'), numberFrom(payload, 'version')),
     }),
+    run(2, {
+      make_copy: (payload, { abortSignal }) =>
+        makeCopy(context, idFrom(payload, 'copy_id'), abortSignal),
+    }),
+    // Alone, so that closing a withdrawn copy never waits for anything else (FR-CHK-08).
+    run(1, { tidy: () => tidy() }),
   ]);
   return {
     stop: async () => {

@@ -44,7 +44,7 @@ const EXPECTED: Record<string, [api: string, worker: string]> = {
   api_tokens: ['SIu', ''],
   checks: ['S', 'SI'],
   column_rules: ['SIU', 'SiU'],
-  copies: ['siu', 'SU'],
+  copies: ['s', 'SU'],
   history: ['SI', 'I'],
   invitations: ['SIUD', ''],
   link_rules: ['SIUD', 'S'],
@@ -160,11 +160,24 @@ describe("the two accounts' rights (LLD 1)", () => {
           AND (a.account = 'decoyline_api' OR p.pronamespace = 'public'::regnamespace)
         ORDER BY 1, 2`);
       expect(rows).toEqual([
+        { account: 'decoyline_api', name: 'add_tidy_job()' },
+        {
+          account: 'decoyline_api',
+          name: 'change_copy(uuid,text,boolean,timestamp with time zone)',
+        },
+        {
+          account: 'decoyline_api',
+          name: 'request_copy(uuid,uuid,uuid,text,boolean,timestamp with time zone,text)',
+        },
+        { account: 'decoyline_api', name: 'request_copy_delete(uuid)' },
+        { account: 'decoyline_api', name: 'request_copy_password(uuid,text)' },
+        { account: 'decoyline_api', name: 'request_copy_reset(uuid)' },
         { account: 'decoyline_api', name: 'request_mask_key(uuid)' },
         { account: 'decoyline_api', name: 'request_plan(uuid)' },
         { account: 'decoyline_api', name: 'request_refresh(uuid,uuid)' },
         { account: 'decoyline_api', name: 'request_refresh_cancel(uuid)' },
         { account: 'decoyline_api', name: 'request_source_read(uuid)' },
+        { account: 'decoyline_api', name: 'request_withdraw(uuid,text)' },
         { account: 'decoyline_worker', name: 'current_rules(uuid)' },
         { account: 'decoyline_worker', name: 'request_plan(uuid)' },
         { account: 'decoyline_worker', name: 'request_refresh(uuid,uuid)' },
