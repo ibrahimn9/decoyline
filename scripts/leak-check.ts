@@ -518,17 +518,6 @@ try {
     DATABASE_API_PASSWORD: passwords.api,
     DATABASE_WORKER_PASSWORD: passwords.worker,
   });
-  let answer = '';
-  const api = await runProcess(
-    'apps/api/dist/main.js',
-    {
-      DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_api', password: passwords.api }),
-      PORT: '4198',
-    },
-    async () => {
-      answer = await waitForHealth('http://127.0.0.1:4198/healthz');
-    },
-  );
   const keyFile = join(secrets, 'seal.key');
   const created = await runProcess('packages/runtime/src/cli/create-keys.ts', {}, undefined, [
     keyFile,
@@ -536,6 +525,20 @@ try {
   const publicKey = Buffer.from(
     requireExit('the key command', created).trim().replace('SEAL_PUBLIC_KEY=', ''),
     'base64',
+  );
+  let answer = '';
+  const api = await runProcess(
+    'apps/api/dist/main.js',
+    {
+      DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_api', password: passwords.api }),
+      SEAL_PUBLIC_KEY: publicKey.toString('base64'),
+      PUBLIC_URL: 'http://127.0.0.1:4198',
+      COPIES_PUBLIC_HOST: '127.0.0.1',
+      PORT: '4198',
+    },
+    async () => {
+      answer = await waitForHealth('http://127.0.0.1:4198/healthz');
+    },
   );
   const workerSettings = {
     DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_worker', password: passwords.worker }),

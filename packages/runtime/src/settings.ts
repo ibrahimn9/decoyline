@@ -3,10 +3,7 @@ import { z } from 'zod';
 const postgresUrl = z.url({ protocol: /^postgres(ql)?$/, error: 'must be a postgres:// URL' });
 const port = z.coerce.number().int().min(1).max(65_535);
 
-/**
- * The settings of tech spec §4 that something uses today. The others are added with the code
- * that reads them: SEAL_PUBLIC_KEY and COPIES_PUBLIC_* with the API (M6).
- */
+/** The settings of tech spec §4. */
 const fields = {
   DATABASE_URL: postgresUrl,
   DATABASE_MIGRATE_URL: postgresUrl,
@@ -17,7 +14,16 @@ const fields = {
   // The tenth that is kept free has to hold PostgreSQL's transaction log: 1 GB by default.
   COPIES_DISK_GB: z.coerce.number().min(10),
   PG_TOOLS_DIR: z.string().min(1).default('/usr/lib/postgresql'),
+  /** Printed by `pnpm keys:create`: 32 bytes in base64. */
+  SEAL_PUBLIC_KEY: z
+    .base64()
+    .refine((text) => Buffer.from(text, 'base64').length === 32, 'must be 32 bytes in base64')
+    .transform((text) => new Uint8Array(Buffer.from(text, 'base64'))),
+  PUBLIC_URL: z.url({ protocol: /^https?$/, error: 'must be an http:// or https:// URL' }),
+  COPIES_PUBLIC_HOST: z.string().min(1),
+  COPIES_PUBLIC_PORT: port.default(5432),
   PORT: port,
+  METRICS_PORT: port,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 } as const;
 

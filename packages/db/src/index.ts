@@ -56,3 +56,16 @@ export {
   requestMaskKey,
 } from './sources.ts';
 export type { Pool, SourceRow } from './sources.ts';
+export {
+  acceptInvitation,
+  endSession,
+  findPersonToSignIn,
+  findSessionCaller,
+  findTokenCaller,
+  inviteFirstAdmin,
+  sourcesOf,
+  startSession,
+} from './people.ts';
+export type { Caller, InvitationRefusal, SourceRole } from './people.ts';
+export { sourceOf } from './access.ts';
+export type { Scope } from './access.ts';

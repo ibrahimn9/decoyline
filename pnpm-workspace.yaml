@@ -6,6 +6,8 @@ packages:
 # testcontainers: ssh2 and cpu-features only build optional speed-ups, and protobufjs's script is a
 # version notice.
 allowBuilds:
+  # Ships prebuilt binaries for Linux, macOS and Windows; its script only builds without one.
+  argon2: false
   cpu-features: false
   protobufjs: false
   ssh2: false
