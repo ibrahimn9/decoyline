@@ -10,13 +10,13 @@ import type { CopyFate } from '@decoyline/db';
 import { CopiesServer, partOf } from '@decoyline/engine/copies';
 import { removeMaster } from '@decoyline/engine/refresh';
 
+import type { Room } from './room.ts';
 import type { SourceContext } from './source.ts';
 
 /** What jobs that use the copies server need. */
 export interface CopiesContext extends SourceContext {
   copiesUrl: string;
-  /** Of the copies server, as whoever installed it says. */
-  diskBytes: number;
+  room: Room;
   /** Has PostgreSQL's own tools, by version. */
   toolsDirectory: string;
   /** Deletes what is no longer needed. Never fails: what stays is tried again. */

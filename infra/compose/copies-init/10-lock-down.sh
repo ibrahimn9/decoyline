@@ -12,4 +12,7 @@ REVOKE ALL ON DATABASE template1 FROM PUBLIC;
 -- The worker's account (COPIES_URL): it creates databases and accounts, and isn't a superuser.
 CREATE ROLE decoyline_copies LOGIN NOSUPERUSER CREATEDB CREATEROLE PASSWORD :'password';
 GRANT CONNECT ON DATABASE postgres TO decoyline_copies;
+-- Sizes of the transaction log and of temporary files: they share the disk with the copies, and
+-- a full disk stops the server.
+GRANT EXECUTE ON FUNCTION pg_ls_waldir(), pg_ls_tmpdir() TO decoyline_copies;
 SQL

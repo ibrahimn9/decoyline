@@ -40,6 +40,8 @@ export interface PostgresOptions {
   environment?: Record<string, string>;
   /** Extra server settings, as in `{ wal_level: 'logical' }`. */
   settings?: Record<string, string>;
+  /** Size of the disk its data is on, as in `320m`. As large as needed when left out. */
+  disk?: string;
 }
 
 export interface TestPostgres {
@@ -78,7 +80,8 @@ export async function startPostgres(options: PostgresOptions = {}): Promise<Test
     .withTmpFs({
       [major >= 18 && options.image === undefined
         ? '/var/lib/postgresql'
-        : '/var/lib/postgresql/data']: 'rw',
+        : '/var/lib/postgresql/data']:
+        options.disk === undefined ? 'rw' : `rw,size=${options.disk}`,
     })
     .start();
 

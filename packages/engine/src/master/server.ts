@@ -352,13 +352,30 @@ export class CopiesServer {
     return rows;
   }
 
-  /** Bytes of all masters and copies. PostgreSQL can't say how much room the disk has. */
-  async usedBytes(): Promise<number> {
-    const { rows } = await this.#query<{ size: number }>(
-      sql`SELECT coalesce(sum(pg_database_size(oid)), 0)::float8 AS size
+  /**
+   * Bytes of all masters and copies, and of the files beside them: the transaction log, and the
+   * temporary files of sorts and index builds. PostgreSQL can't say how much room the disk has.
+   */
+  async space(): Promise<Space> {
+    const { rows } = await this.#query<{ mayLook: boolean }>(
+      sql`SELECT has_function_privilege('pg_ls_waldir()', 'EXECUTE')
+             AND has_function_privilege('pg_ls_tmpdir()', 'EXECUTE') AS "mayLook"`,
+    );
+    if (!rows[0]?.mayLook) {
+      throw new CopiesError(
+        'The account of the copies server can’t see how much room is left. Run GRANT EXECUTE ON FUNCTION pg_ls_waldir(), pg_ls_tmpdir() TO that account, in the database of COPIES_URL.',
+      );
+    }
+    const sizes = await this.#query<Space>(
+      sql`SELECT (coalesce(sum(pg_database_size(oid)), 0)
+                  + (SELECT coalesce(sum(size), 0) FROM pg_ls_waldir())
+                  + (SELECT coalesce(sum(size), 0) FROM pg_ls_tmpdir()))::float8 AS used,
+                 pg_size_bytes(current_setting('max_wal_size'))::float8 AS "mostLog"
           FROM pg_database WHERE datname ~ '^dl_[mcr]_'`,
     );
-    return rows[0]?.size ?? 0;
+    const [space] = sizes.rows;
+    if (!space) throw new CopiesError('The copies server didn’t say how much room is used.');
+    return space;
   }
 
   async sizeOf(name: string): Promise<number> {
@@ -410,6 +427,15 @@ export class CopiesServer {
       throw refused('do what it must', error);
     }
   }
+}
+
+export interface Space {
+  used: number;
+  /**
+   * How far the transaction log grows before PostgreSQL recycles it. Everything written goes there
+   * as well, so for a while it takes as much room again.
+   */
+  mostLog: number;
 }
 
 async function connect(url: string): Promise<pg.Client> {

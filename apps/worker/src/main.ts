@@ -2,6 +2,7 @@ import { connectPool } from '@decoyline/db';
 import { createLogger, settingsOrExit, stopOnSignal } from '@decoyline/runtime';
 import { readSealKeys, SecretError } from '@decoyline/runtime/secrets';
 
+import { Room } from './room.ts';
 import { readWorkerSettings } from './settings.ts';
 import { startWorker } from './worker.ts';
 
@@ -27,7 +28,7 @@ const worker = await startWorker(
     logger,
     now: () => new Date(),
     copiesUrl: settings.COPIES_URL,
-    diskBytes: settings.COPIES_DISK_GB * 1_000_000_000,
+    room: new Room(settings.COPIES_DISK_GB * 1_000_000_000),
     toolsDirectory: settings.PG_TOOLS_DIR,
   },
   {

@@ -2,7 +2,7 @@ import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { startPostgres, urlFor } from './postgres.ts';
-import type { PostgresMajor, TestPostgres } from './postgres.ts';
+import type { PostgresMajor, PostgresOptions, TestPostgres } from './postgres.ts';
 
 const SCRIPTS = fileURLToPath(new URL('../sample-source/', import.meta.url));
 const READER_PASSWORD = 'reader_test';
@@ -39,8 +39,12 @@ export interface TestCopies extends TestPostgres {
 }
 
 /** An empty copies server, set up by the script of the dev stack. */
-export async function startCopiesServer(major?: PostgresMajor): Promise<TestCopies> {
+export async function startCopiesServer(
+  major?: PostgresMajor,
+  { disk }: Pick<PostgresOptions, 'disk'> = {},
+): Promise<TestCopies> {
   const server = await startPostgres({
+    ...(disk === undefined ? {} : { disk }),
     ...(major === undefined ? {} : { major }),
     environment: { COPIES_WORKER_PASSWORD: 'copies_test' },
     initScripts: [COPIES_SETUP],

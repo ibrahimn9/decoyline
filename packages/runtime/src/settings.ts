@@ -14,7 +14,8 @@ const fields = {
   DATABASE_WORKER_PASSWORD: z.string().min(1),
   SEAL_PRIVATE_KEY_FILE: z.string().min(1),
   COPIES_URL: postgresUrl,
-  COPIES_DISK_GB: z.coerce.number().positive(),
+  // The tenth that is kept free has to hold PostgreSQL's transaction log: 1 GB by default.
+  COPIES_DISK_GB: z.coerce.number().min(10),
   PG_TOOLS_DIR: z.string().min(1).default('/usr/lib/postgresql'),
   PORT: port,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),

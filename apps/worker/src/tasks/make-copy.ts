@@ -3,7 +3,6 @@ import type { CopyToMake } from '@decoyline/db';
 import { CopiesServer } from '@decoyline/engine/copies';
 
 import type { CopiesContext } from '../copies.ts';
-import { requireRoom } from '../room.ts';
 import { describeFailure } from '../source.ts';
 
 /**
@@ -35,13 +34,15 @@ export async function makeCopy(
       }
       if (!copy.from) throw new NoMasterError('There is no checked refresh to copy any more.');
       const { refreshId, master, size } = copy.from;
-      await requireRoom(server, context.diskBytes, size);
+      const release = await context.room.reserve(server, size);
       const started = performance.now();
       try {
         await server.cloneMaster(master, copy, copy.verifier);
       } catch (error) {
         if (await isStillLatest(context, copyId, refreshId)) throw error;
         continue;
+      } finally {
+        release();
       }
       const outcome = await handOutCopy(pool, copyId, refreshId, async () => {
         isReplaced = true;

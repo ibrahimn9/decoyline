@@ -14,7 +14,7 @@ import { refreshMaster } from '@decoyline/engine/refresh';
 import type { RefreshResult, RefreshStep } from '@decoyline/engine/refresh';
 
 import type { CopiesContext } from '../copies.ts';
-import { requireRoom } from '../room.ts';
+import type { NoRoomError } from '../room.ts';
 import { openRules } from '../rules.ts';
 import { describeFailure, limitsOf, maskSettingsOf, openSource, tooLongFor } from '../source.ts';
 
@@ -91,7 +91,7 @@ class RefreshJob {
   }
 
   async #make(): Promise<RefreshResult> {
-    const { pool, copiesUrl, diskBytes, toolsDirectory } = this.#context;
+    const { pool, copiesUrl, room, toolsDirectory } = this.#context;
     const { sourceId, rulesVersion } = this.#row;
     const source = await findSource(pool, sourceId);
     const stored = await readRuleVersion(pool, sourceId, rulesVersion);
@@ -105,8 +105,14 @@ class RefreshJob {
     const timer = setTimeout(() => {
       tooLong.abort();
     }, minutes * 60_000);
+    const full = new AbortController();
+    const stopWatching = room.watch(server, (error) => {
+      full.abort(error);
+    });
+    let release: (() => void) | undefined;
     try {
-      await requireRoom(server, diskBytes, 0);
+      // Before production is read: is there any room at all?
+      (await room.reserve(server, 0))();
       return await refreshMaster(
         server,
         this.#master,
@@ -118,7 +124,7 @@ class RefreshJob {
           limits: { rows: stored.rowLimit, keys: limits.keys, fingerprints: limits.fingerprints },
           toolsDirectory,
           connections: limits.connections,
-          signal: AbortSignal.any([this.#stop.signal, tooLong.signal]),
+          signal: AbortSignal.any([this.#stop.signal, tooLong.signal, full.signal]),
         },
         {
           step: async (step: RefreshStep) => {
@@ -127,7 +133,7 @@ class RefreshJob {
             this.#log.info({ step }, 'the refresh goes on');
           },
           chosen: async (plan) => {
-            await requireRoom(server, diskBytes, plan.bytes);
+            release = await room.reserve(server, plan.bytes);
             const tables = plan.tables.map(({ schema, name, rows }) => ({
               label: `${schema}.${name}`,
               rows,
@@ -140,10 +146,12 @@ class RefreshJob {
         },
       );
     } catch (error) {
-      throw tooLong.signal.aborted && !this.#stop.signal.aborted
-        ? tooLongFor(minutes, error)
-        : error;
+      if (this.#stop.signal.aborted) throw error;
+      if (full.signal.aborted) throw full.signal.reason as NoRoomError;
+      throw tooLong.signal.aborted ? tooLongFor(minutes, error) : error;
     } finally {
+      stopWatching();
+      release?.();
       clearTimeout(timer);
       await server.close();
     }

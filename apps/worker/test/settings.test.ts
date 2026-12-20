@@ -15,7 +15,7 @@ it('needs our database and refuses the migration account', () => {
     PG_TOOLS_DIR: '/usr/lib/postgresql',
     LOG_LEVEL: 'info',
   });
-  expect(() => readWorkerSettings({ ...environment, COPIES_DISK_GB: '0' })).toThrow(
+  expect(() => readWorkerSettings({ ...environment, COPIES_DISK_GB: '9' })).toThrow(
     /COPIES_DISK_GB: /,
   );
   expect(() => readWorkerSettings({})).toThrow(

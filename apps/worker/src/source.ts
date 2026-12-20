@@ -118,6 +118,12 @@ export function describeFailure(error: unknown): ReadingFailure {
   }
   if (error instanceof NoRoomError)
     return { code: 'no_room', message: error.message, problems: [] };
+  // PostgreSQL's own word for a full disk. The check before should have come first.
+  if ((error as { code?: unknown } | null)?.code === '53100') {
+    const message =
+      'The disk of the copies server is full. Delete copies, or make the disk larger.';
+    return { code: 'no_room', message, problems: [] };
+  }
   const ours = messageOf(error);
   if (ours !== null) return { code: 'refresh_failed', message: ours, problems: [] };
   const message = 'Something went wrong in Decoyline. The worker’s log says more.';

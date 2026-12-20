@@ -28,6 +28,7 @@ import {
 import type { PostgresMajor, SampleSource, TestCopies, TestPostgres } from '@decoyline/testing';
 import { vi } from 'vitest';
 
+import { Room } from '../src/room.ts';
 import { startWorker } from '../src/worker.ts';
 
 const PASSWORDS = { api: 'api_test', worker: 'worker_test' };
@@ -70,11 +71,11 @@ export class Harness {
     this.pool = connect('worker');
   }
 
-  static async open(major?: PostgresMajor): Promise<Harness> {
+  static async open(major?: PostgresMajor, copiesServer: { disk?: string } = {}): Promise<Harness> {
     const [source, meta, copies, keys] = await Promise.all([
       startSampleSource(major),
       startPostgres({ database: 'decoyline' }),
-      startCopiesServer(major),
+      startCopiesServer(major, copiesServer),
       createSealKeys(),
     ]);
     await migrate({ url: meta.adminUrl, passwords: PASSWORDS });
@@ -104,7 +105,7 @@ export class Harness {
         logger,
         now: () => new Date('2026-12-20T10:00:00Z'),
         copiesUrl: this.copies.workerUrl,
-        diskBytes: this.diskBytes,
+        room: new Room(this.diskBytes),
         toolsDirectory: PG_TOOLS,
       },
       { onLost: () => undefined, ...options },
