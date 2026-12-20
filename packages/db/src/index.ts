@@ -98,3 +98,27 @@ export { pageOf } from './pages.ts';
 export type { Page, PageRequest } from './pages.ts';
 export { sourceOf } from './access.ts';
 export type { Scope } from './access.ts';
+export {
+  columnHistory,
+  findLink,
+  findObject,
+  findPlan,
+  findSlice,
+  listColumns,
+  listLinks,
+  listObjects,
+  listTables,
+  rulesState,
+} from './structure-api.ts';
+export type {
+  ColumnChangeRow,
+  ColumnFilter,
+  ColumnRow,
+  LinkRow,
+  ObjectRow,
+  PlanRow,
+  RulesState,
+  SliceRow,
+  StoredColumnRule,
+  TableRow,
+} from './structure-api.ts';

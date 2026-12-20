@@ -270,6 +270,7 @@ async function chooseSlice(pool: Api, by: By, publicKey: Buffer): Promise<void> 
     alwaysInclude: {
       sealed: await sealRowKeys(publicKey, keys, { sourceId: by.sourceId, tableId: root }),
       count: keys.length,
+      width: keys[0]?.length ?? 1,
     },
   });
   await addLink(pool, by, {

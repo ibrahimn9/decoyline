@@ -3,6 +3,7 @@ import pg from 'pg';
 
 import type { Caller, SourceRole } from './people.ts';
 import { RequestError } from './refreshes.ts';
+import { WAITING } from './structure-api.ts';
 import { inTransaction } from './transaction.ts';
 
 export interface SourceAddressRow {
@@ -44,7 +45,7 @@ const VIEW = sql`s.id, s.name, s.server_version AS "serverVersion", s.checked_at
                      'tlsAuthority', s.tls_authority) AS address,
   (SELECT count(*)::integer FROM column_rules r JOIN source_columns c ON c.id = r.column_id
      JOIN source_tables t ON t.id = c.table_id
-   WHERE t.source_id = s.id AND r.state = 'needs_review' AND c.gone_at IS NULL) AS waiting,
+   WHERE t.source_id = s.id AND t.gone_at IS NULL AND ${WAITING}) AS waiting,
   (SELECT jsonb_build_object('id', f.id, 'state', f.state, 'dataAsOf', f.data_as_of,
                              'finishedAt', f.finished_at)
    FROM refreshes f WHERE f.source_id = s.id ORDER BY f.id DESC LIMIT 1) AS "latestRefresh"`;

@@ -75,6 +75,7 @@ async function chooseSlice(keys: string[][], sealedFor?: string) {
     alwaysInclude: {
       sealed: await sealRowKeys(at.keys.publicKey, keys, place),
       count: keys.length,
+      width: 1,
     },
   });
 }

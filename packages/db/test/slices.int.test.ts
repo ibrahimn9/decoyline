@@ -154,7 +154,7 @@ const toOrders = () => ({
 
 describe('the rows a slice starts from (FR-SLC-01, FR-SLC-02)', () => {
   it('are saved with who chose them, and the keys stay sealed', async () => {
-    await slice({ alwaysInclude: { sealed: Buffer.from('sealed'), count: 3 } });
+    await slice({ alwaysInclude: { sealed: Buffer.from('sealed'), count: 3, width: 1 } });
     await slice({ share: 0.25 });
     const rules = await readRules(worker, by.sourceId);
     expect(rules).toMatchObject({
@@ -187,7 +187,7 @@ describe('the rows a slice starts from (FR-SLC-01, FR-SLC-02)', () => {
   });
 
   it('forget the old keys when the root table changes', async () => {
-    const alwaysInclude = { sealed: Buffer.from('sealed'), count: 3 };
+    const alwaysInclude = { sealed: Buffer.from('sealed'), count: 3, width: 1 };
     await slice({ alwaysInclude });
     await slice({ rootTableId: id('orders') });
     expect((await readRules(worker, by.sourceId))?.sealedAlwaysInclude).toBeNull();

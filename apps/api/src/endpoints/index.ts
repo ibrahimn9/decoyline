@@ -2,8 +2,10 @@ import { healthSchema } from '@decoyline/contracts';
 
 import { endpoint } from '../http/endpoint.ts';
 import type { Endpoint } from '../http/endpoint.ts';
+import { columnEndpoints } from './columns.ts';
 import { peopleEndpoints } from './people.ts';
 import { sessionEndpoints } from './session.ts';
+import { sliceEndpoints } from './slices.ts';
 import { sourceEndpoints } from './sources.ts';
 
 const health = endpoint({
@@ -21,4 +23,6 @@ export const ENDPOINTS: readonly Endpoint[] = [
   ...sessionEndpoints,
   ...peopleEndpoints,
   ...sourceEndpoints,
+  ...columnEndpoints,
+  ...sliceEndpoints,
 ];

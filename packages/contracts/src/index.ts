@@ -9,3 +9,5 @@ export * from './problems.ts';
 export * from './session.ts';
 export * from './people.ts';
 export * from './sources.ts';
+export * from './columns.ts';
+export * from './slices.ts';

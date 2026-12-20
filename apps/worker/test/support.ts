@@ -212,6 +212,7 @@ export class Harness {
         alwaysInclude: {
           sealed: await sealRowKeys(this.keys.publicKey, [['873645129']], place),
           count: 1,
+          width: 1,
         },
       },
     );

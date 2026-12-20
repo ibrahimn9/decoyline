@@ -2,6 +2,7 @@ import type pg from 'pg';
 
 import { DecisionError } from './decisions.ts';
 import type { Decider } from './decisions.ts';
+import { RequestError } from './refreshes.ts';
 import { inTransaction } from './transaction.ts';
 
 export type LinkMode = 'follow' | 'required' | 'soft' | 'cut';
@@ -12,10 +13,10 @@ export interface SliceDecision {
   share: number;
   rowLimit: number;
   /**
-   * Keys of rows to always include, sealed by the caller, and how many they are. Null: none. Left
-   * out: those of before stay, unless the root table changes.
+   * Keys of rows to always include, sealed by the caller, how many they are and how many values
+   * each has. Null: none. Left out: those of before stay, unless the root table changes.
    */
-  alwaysInclude?: { sealed: Buffer; count: number } | null;
+  alwaysInclude?: { sealed: Buffer; count: number; width: number } | null;
 }
 
 interface StoredSlice {
@@ -55,6 +56,13 @@ export async function saveSlice(
     }
     if (table.keyColumns.length === 0) {
       refuse('no_primary_key', 'A slice starts from a table with a primary key.', rootTableId);
+    }
+    if (alwaysInclude && alwaysInclude.width !== table.keyColumns.length) {
+      refuse(
+        'columns_dont_match',
+        `Each key of this table has ${table.keyColumns.length} value(s).`,
+        rootTableId,
+      );
     }
     const before = await storedSlice(client, sourceId);
     // The old keys belong to another table.
@@ -206,8 +214,15 @@ export async function decideLink(
 
 /** Asks the worker to count a slice. Returns the plan's id; asking twice gives the same one. */
 export async function requestPlan(pool: pg.Pool, sourceId: string): Promise<string> {
-  const { rows } = await pool.query<{ id: string }>('SELECT request_plan($1) AS id', [sourceId]);
-  return rows[0]?.id ?? '';
+  try {
+    const { rows } = await pool.query<{ id: string }>('SELECT request_plan($1) AS id', [sourceId]);
+    return rows[0]?.id ?? '';
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === 'P0002') {
+      throw new RequestError('no_slice', 'Choose the slice first.');
+    }
+    throw error;
+  }
 }
 
 /** Changes of one source's slice wait for each other. The api may not lock the source itself. */

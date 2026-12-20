@@ -33,6 +33,21 @@ const EXPECTED = [
   'GET /v1/sources/:id/tokens admin by source',
   'POST /v1/sources/:id/tokens admin by source',
   'DELETE /v1/tokens/:id admin by token',
+  'GET /v1/sources/:id/tables developer by source',
+  'GET /v1/sources/:id/columns developer by source',
+  'PUT /v1/columns/:id/rule reviewer by column',
+  'POST /v1/sources/:id/column-rules reviewer by source',
+  'GET /v1/columns/:id/history reviewer by column',
+  'GET /v1/sources/:id/objects reviewer by source',
+  'PUT /v1/objects/:id/rule reviewer by object',
+  'GET /v1/sources/:id/slice reviewer by source',
+  'PUT /v1/sources/:id/slice reviewer by source',
+  'GET /v1/sources/:id/links reviewer by source',
+  'POST /v1/sources/:id/links reviewer by source',
+  'PUT /v1/links/:id/rule reviewer by link',
+  'DELETE /v1/links/:id reviewer by link',
+  'POST /v1/sources/:id/plans reviewer by source',
+  'GET /v1/plans/:id reviewer by plan',
 ];
 
 const describeOne = (one: Endpoint) =>
