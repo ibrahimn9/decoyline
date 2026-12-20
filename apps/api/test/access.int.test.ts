@@ -61,6 +61,9 @@ const EXPECTED = [
   'POST /v1/copies/:id/reset developer+token by copy',
   'PATCH /v1/copies/:id developer+token by copy',
   'DELETE /v1/copies/:id developer+token by copy',
+  'GET /v1/sources/:id/history reviewer by source',
+  'GET /v1/settings admin',
+  'PATCH /v1/settings admin',
 ];
 
 const describeOne = (one: Endpoint) =>

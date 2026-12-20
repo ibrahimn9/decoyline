@@ -7,6 +7,7 @@ import { copyEndpoints } from './copies.ts';
 import { peopleEndpoints } from './people.ts';
 import { refreshEndpoints } from './refreshes.ts';
 import { sessionEndpoints } from './session.ts';
+import { settingEndpoints } from './settings.ts';
 import { sliceEndpoints } from './slices.ts';
 import { sourceEndpoints } from './sources.ts';
 
@@ -29,4 +30,5 @@ export const ENDPOINTS: readonly Endpoint[] = [
   ...sliceEndpoints,
   ...refreshEndpoints,
   ...copyEndpoints,
+  ...settingEndpoints,
 ];

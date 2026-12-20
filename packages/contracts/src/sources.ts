@@ -1,16 +1,11 @@
 import { z } from 'zod';
 
 import { idSchema, roleSchema, timeSchema } from './common.ts';
+import { limitsShape } from './settings.ts';
 
 /** Limits and fakes of one source (tech spec §4). What is left out has its default. */
 export const sourceSettingsSchema = z.strictObject({
-  connections: z.number().int().min(1).max(16).optional(),
-  minutes: z.number().int().min(1).max(1440).optional(),
-  keys: z.number().int().min(1).max(500_000_000).optional(),
-  fingerprints: z.number().int().min(1).max(200_000_000).optional(),
-  copies: z.number().int().min(1).max(1000).optional(),
-  days: z.number().int().min(1).max(365).optional(),
-  most_days: z.number().int().min(1).max(365).optional(),
+  ...limitsShape,
   language: z.enum(['en', 'fr', 'ar']).optional(),
   country: z
     .string()

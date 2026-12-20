@@ -1,3 +1,4 @@
+import { LIMITS } from '@decoyline/contracts';
 import { keepFirstMaskKey } from '@decoyline/db';
 import type { Pool, ReadingFailure, SourceRow, StoredRules } from '@decoyline/db';
 import { LANGUAGES } from '@decoyline/engine/mask';
@@ -24,22 +25,15 @@ export class TooLongError extends Error {
   override readonly name = 'TooLongError';
 }
 
-const MINUTES = { usual: 60, most: 24 * 60 };
-/** Each key takes 20 bytes or more (LLD 3 §4). */
-const KEYS = { usual: 20_000_000, most: 500_000_000 };
-
-const CONNECTIONS = { usual: 4, most: 16 };
-const FINGERPRINTS = { usual: 50_000_000, most: 200_000_000 };
-
 const limit = (value: unknown, { usual, most }: { usual: number; most: number }): number =>
   typeof value === 'number' && value > 0 ? Math.min(value, most) : usual;
 
 /** The limits of one source. A value that makes no sense counts as not set. */
 export const limitsOf = ({ settings }: Pick<SourceRow, 'settings'>) => ({
-  minutes: limit(settings.minutes, MINUTES),
-  keys: Math.ceil(limit(settings.keys, KEYS)),
-  connections: Math.ceil(limit(settings.connections, CONNECTIONS)),
-  fingerprints: Math.ceil(limit(settings.fingerprints, FINGERPRINTS)),
+  minutes: limit(settings.minutes, LIMITS.minutes),
+  keys: Math.ceil(limit(settings.keys, LIMITS.keys)),
+  connections: Math.ceil(limit(settings.connections, LIMITS.connections)),
+  fingerprints: Math.ceil(limit(settings.fingerprints, LIMITS.fingerprints)),
 });
 
 /** Language and country of the fakes. Without a country, no phone number can be dialled (BR-33). */

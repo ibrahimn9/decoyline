@@ -27,6 +27,7 @@ const ALL = [
   '0013_rules_state.sql',
   '0014_refresh_tokens.sql',
   '0015_idempotency.sql',
+  '0016_default_limits.sql',
 ];
 
 let server: MetaServer;
@@ -69,7 +70,7 @@ describe('migrate (tech spec §3)', () => {
     expect(await run()).toEqual({ applied: [], alreadyApplied: ALL.length });
 
     const tables = await tableNames();
-    expect(tables).toHaveLength(23); // the 21 of LLD 1, idempotency_keys and schema_migrations
+    expect(tables).toHaveLength(24); // the 21 of LLD 1, two of M6 and schema_migrations
     expect(new Set(tables.map(({ owner }) => owner))).toEqual(new Set(['decoyline_owner']));
   });
 
@@ -79,7 +80,7 @@ describe('migrate (tech spec §3)', () => {
     await expect(run(edited)).rejects.toThrow('0001_schema.sql was edited after it ran');
 
     const older = await changedMigrations((path) => rm(join(path, ALL.at(-1) ?? '')));
-    await expect(run(older)).rejects.toThrow(/has 0015_idempotency\.sql, but this version/);
+    await expect(run(older)).rejects.toThrow(/has 0016_default_limits\.sql, but this version/);
   });
 
   it('keeps nothing of a failed migration', async () => {

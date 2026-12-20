@@ -128,3 +128,5 @@ export { claimKey, forgetOldKeys, keepAnswer, releaseKey } from './idempotency.t
 export type { KeyClaim } from './idempotency.ts';
 export { findCopy, listCopies } from './copies-api.ts';
 export type { CopyRow, CopyViewer } from './copies-api.ts';
+export { changeDefaultLimits, listHistory, readDefaultLimits } from './settings-api.ts';
+export type { HistoryRow } from './settings-api.ts';
