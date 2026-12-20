@@ -11,7 +11,7 @@ import { PASSWORDS, apiUrl, startMetaServer, workerUrl } from './support.ts';
 import type { MetaServer } from './support.ts';
 
 const SOURCE = fileURLToPath(new URL('../migrations/', import.meta.url));
-const ALL = ['0001_schema.sql', '0002_privileges.sql'];
+const ALL = ['0001_schema.sql', '0002_privileges.sql', '0003_discovery.sql'];
 
 let server: MetaServer;
 let url: string;
@@ -62,15 +62,15 @@ describe('migrate (tech spec §3)', () => {
     const edited = await changedMigrations((path) => appendFile(join(path, ALL[0] ?? ''), '--\n'));
     await expect(run(edited)).rejects.toThrow('0001_schema.sql was edited after it ran');
 
-    const older = await changedMigrations((path) => rm(join(path, ALL[1] ?? '')));
-    await expect(run(older)).rejects.toThrow(/has 0002_privileges\.sql, but this version/);
+    const older = await changedMigrations((path) => rm(join(path, ALL.at(-1) ?? '')));
+    await expect(run(older)).rejects.toThrow(/has 0003_discovery\.sql, but this version/);
   });
 
   it('keeps nothing of a failed migration', async () => {
     const broken = await changedMigrations((path) =>
-      writeFile(join(path, '0003_broken.sql'), 'CREATE TABLE half (id int); SELECT 1/0;'),
+      writeFile(join(path, '9999_broken.sql'), 'CREATE TABLE half (id int); SELECT 1/0;'),
     );
-    await expect(run(broken)).rejects.toThrow('0003_broken.sql failed, nothing of it was kept');
+    await expect(run(broken)).rejects.toThrow('9999_broken.sql failed, nothing of it was kept');
     expect((await tableNames()).map(({ name }) => name)).not.toContain('half');
     expect(await run()).toEqual({ applied: [], alreadyApplied: ALL.length });
   });
