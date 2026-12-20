@@ -59,6 +59,7 @@ function column(name: string, change: Partial<DiscoveredColumn> = {}): Discovere
     unique: false,
     generated: false,
     suggestion: { kind: 'plain', confidence: 70, reason: 'Only 3 different values in 90' },
+    jsonPaths: null,
     ...change,
   };
 }
@@ -385,10 +386,57 @@ describe('decisions (FR-COL-04 to FR-COL-06)', () => {
     expect(await codeOf(decideColumns(api, other, [decision]))).toBe('not_found');
   });
 
+  it('refuses a mask that doesn’t fit, or with options it doesn’t know (FR-MSK-05)', async () => {
+    const decideOn = (name: string, maskKind: string, options = {}) =>
+      codeOf(decide(name, { state: 'masked', maskKind, options }));
+    expect(await decideOn('users.email', 'date_of_birth')).toBe('mask_does_not_fit');
+    expect(await decideOn('users.email', 'secret')).toBe('mask_does_not_fit');
+    expect(await decideOn('users.email', 'email', { domain: 'x' })).toBe('mask_options_refused');
+    expect(await stored('users.email')).toMatchObject({ state: 'needs_review' });
+    // Options of another state say nothing, so they aren't stored.
+    await decide('users.status', { state: 'left_out', options: { note: 'x' } });
+    expect(await asAdmin("SELECT FROM column_rules WHERE options <> '{}'")).toEqual([]);
+  });
+
+  it('stores what fits a column and what is proposed (FR-COL-08)', async () => {
+    const jsonPaths = [{ path: '$.mail', kind: 'email' as const }];
+    const json = { ...column('x').type, family: 'json' as const, base: 'jsonb' };
+    await read(
+      table('users', [
+        email,
+        column('profile', {
+          type: json,
+          suggestion: { kind: 'json', confidence: 80, reason: 'JSON with 1 path' },
+          jsonPaths,
+        }),
+        column('computed', { generated: true }),
+      ]),
+    );
+    const rows = await asAdmin<{ name: string; masks: string[] }>(
+      `SELECT column_name AS name, masks, proposed_mask AS proposal, json_paths AS paths
+       FROM source_columns WHERE gone_at IS NULL ORDER BY column_name`,
+    );
+    expect(rows).toEqual([
+      { name: 'computed', masks: [], proposal: null, paths: null },
+      {
+        name: 'email',
+        masks: expect.arrayContaining(['email', 'blank']) as string[],
+        proposal: { kind: 'email', options: {} },
+        paths: null,
+      },
+      {
+        name: 'profile',
+        masks: ['json', 'blank'],
+        proposal: { kind: 'json', options: {} },
+        paths: jsonPaths,
+      },
+    ]);
+  });
+
   it('writes who decided what, and can undo it', async () => {
     const { id } = await stored('users.email');
     expect(await codeOf(undoColumnDecision(api, by(), id))).toBe('nothing_to_undo');
-    await decide('users.email', { state: 'masked', maskKind: 'email', options: { domain: 'x' } });
+    await decide('users.email', { state: 'masked', maskKind: 'email', options: { basedOn: 'id' } });
     await decide('users.email', { state: 'kept', reason: 'invented addresses' });
     await undoColumnDecision(api, by(), id);
     expect(await stored('users.email')).toMatchObject({ state: 'masked' });
@@ -396,7 +444,7 @@ describe('decisions (FR-COL-04 to FR-COL-06)', () => {
       'SELECT mask_kind, options, reason FROM column_rules WHERE column_id = $1',
       [id],
     );
-    expect(rule).toEqual({ mask_kind: 'email', options: { domain: 'x' }, reason: null });
+    expect(rule).toEqual({ mask_kind: 'email', options: { basedOn: 'id' }, reason: null });
 
     const entries = await asAdmin(
       "SELECT person_id, action, details -> 'to' ->> 'reason' AS reason FROM history WHERE details ? 'column_id' ORDER BY id",

@@ -45,6 +45,7 @@ function shop(change: { indexes?: string[][]; nullable?: boolean } = {}): Discov
     unique: false,
     generated: false,
     suggestion: { kind: 'plain', confidence: 70, reason: 'Numbers' },
+    jsonPaths: null,
   });
   const table = (
     name: string,

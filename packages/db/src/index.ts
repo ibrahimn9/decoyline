@@ -16,5 +16,11 @@ export { failPlan, finishPlan, readSliceRules, startPlan } from './plans.ts';
 export type { StoredSliceRules } from './plans.ts';
 export { addLink, decideLink, removeLink, requestPlan, saveSlice } from './slices.ts';
 export type { LinkMode, NewLink, SliceDecision } from './slices.ts';
-export { connectPool, findSource, keepFirstMaskKey } from './sources.ts';
+export {
+  connectPool,
+  findSource,
+  keepFirstMaskKey,
+  replaceMaskKey,
+  requestMaskKey,
+} from './sources.ts';
 export type { Pool, SourceRow } from './sources.ts';

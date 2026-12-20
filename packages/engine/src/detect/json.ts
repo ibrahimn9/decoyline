@@ -17,6 +17,13 @@ const TESTS: readonly (readonly [Kind, (value: string) => boolean])[] = [
   ['name', isFullName],
 ];
 
+/** What one text inside JSON looks like, or null. */
+export const kindOfText = (text: string): Kind | null =>
+  TESTS.find(([, test]) => test(text))?.[0] ?? null;
+
+/** Of the values at one path, this share must look like a kind of data. */
+export const PATH_SHARE = 0.2;
+
 interface Path {
   seen: number;
   matches: Map<Kind, number>;
@@ -24,7 +31,7 @@ interface Path {
 
 /**
  * Looks at each path of the sampled documents. The reason only counts them: a key can be personal
- * itself, such as an email address used as a key, so no path is ever shown or stored here.
+ * itself, such as an email address used as a key. `pathsToReview` lists those that are common.
  */
 export function detectJson(values: readonly string[]): Suggestion {
   const paths = new Map<string, Path>();
@@ -48,7 +55,7 @@ export function detectJson(values: readonly string[]): Suggestion {
   const personal = new Set<Kind>();
   let count = 0;
   for (const { seen, matches } of paths.values()) {
-    const found = [...matches].filter(([, n]) => n / seen >= 0.2).map(([kind]) => kind);
+    const found = [...matches].filter(([, n]) => n / seen >= PATH_SHARE).map(([kind]) => kind);
     if (found.length > 0) count += 1;
     for (const kind of found) personal.add(kind);
   }
@@ -90,7 +97,7 @@ function walk(
     paths.set(path, entry);
     entry.seen += 1;
     const text = typeof value === 'string' ? value : JSON.stringify(value);
-    const kind = TESTS.find(([, test]) => test(text))?.[0];
+    const kind = kindOfText(text);
     if (kind) entry.matches.set(kind, (entry.matches.get(kind) ?? 0) + 1);
   }
 }

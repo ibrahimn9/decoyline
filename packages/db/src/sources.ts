@@ -1,5 +1,8 @@
 import pg from 'pg';
 
+import type { Decider } from './decisions.ts';
+import { inTransaction } from './transaction.ts';
+
 /** What the worker needs to reach a source. The secrets are still sealed. */
 export interface SourceRow {
   id: string;
@@ -40,6 +43,50 @@ export async function keepFirstMaskKey(
   const key = rows[0]?.key;
   if (!key) throw new Error('the source was deleted');
   return key;
+}
+
+/**
+ * Asks the worker for a new masking key, as the api (FR-MSK-09). Every fake of the next refresh is
+ * then a new one. Whether this person is an admin is checked by the caller.
+ */
+export async function requestMaskKey(
+  pool: pg.Pool,
+  { sourceId, personId }: Decider,
+): Promise<void> {
+  await inTransaction(pool, async (client) => {
+    await client.query('SELECT request_mask_key($1)', [sourceId]);
+    await client.query(
+      `INSERT INTO history (source_id, person_id, action, subject)
+       SELECT id, $2, 'source.mask_key_requested', name FROM sources WHERE id = $1`,
+      [sourceId, personId],
+    );
+  });
+}
+
+/**
+ * Replaces the masking key with this number, as the worker, and asks for another reading: the
+ * fingerprints of definitions depend on the key. False if that key was replaced already.
+ */
+export async function replaceMaskKey(
+  pool: pg.Pool,
+  sourceId: string,
+  { version, sealed }: { version: number; sealed: Buffer },
+): Promise<boolean> {
+  return inTransaction(pool, async (client) => {
+    const { rowCount } = await client.query(
+      `WITH changed AS (
+         UPDATE sources SET sealed_mask_key = $3, mask_key_version = mask_key_version + 1
+         WHERE id = $1 AND mask_key_version = $2 RETURNING id, name, mask_key_version AS version
+       )
+       INSERT INTO history (source_id, action, subject, details)
+       SELECT id, 'source.mask_key_changed', name, jsonb_build_object('version', version)
+       FROM changed`,
+      [sourceId, version, sealed],
+    );
+    if (rowCount === 0) return false;
+    await client.query('SELECT request_source_read($1)', [sourceId]);
+    return true;
+  });
 }
 
 /** Connections to our own database. Apps get them here, so that none needs a driver. */

@@ -2,7 +2,8 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { readMask } from '../src/mask/catalog.ts';
-import { commonKeys, jsonFake, LONGEST_JSON } from '../src/mask/json.ts';
+import { commonKeys, jsonFake, LONGEST_JSON, pathsToReview } from '../src/mask/json.ts';
+import { Original } from '../src/original.ts';
 
 /** Shows what each part was treated as. */
 function maskOf(paths: Record<string, unknown>, sample: string[]) {
@@ -84,6 +85,23 @@ describe('JSON (LLD 4 §4, BR-36)', () => {
     expect(losses).toEqual({ values: 0, keys: 1 });
     // Too few values to tell a field from a name.
     expect(commonKeys(['{"Nadia":1}', '{"Nadia":1}'])).toEqual(new Set());
+  });
+
+  it('lists common paths for review, and nothing below a rare key (FR-COL-08)', () => {
+    const values = Array.from({ length: 100 }, (_, i) => ({
+      contact: { email: `p${i}@shop.example`, 'home town': 'Lyon' },
+      items: [{ n: i }, { n: 1.5 }],
+      notes: i < 10 ? 'p1@shop.example' : 'none',
+      ...(i < 5 ? { Nadia: { age: 41 } } : {}),
+    }));
+    const texts = [...values.map((value) => JSON.stringify(value)), '{"cut', '7'];
+    expect(pathsToReview(texts.map((text) => new Original(text)))).toEqual([
+      { path: '$', kind: null },
+      { path: '$.contact.email', kind: 'email' },
+      { path: '$.contact["home town"]', kind: null },
+      { path: '$.items[*].n', kind: null },
+      { path: '$.notes', kind: null },
+    ]);
   });
 
   it('leaves out a whole value whose keys look like data', () => {

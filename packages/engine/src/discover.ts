@@ -2,6 +2,8 @@ import { createHmac } from 'node:crypto';
 
 import { KIND_WORDS, kindsInText, suggest } from './detect/index.ts';
 import type { Suggestion } from './detect/index.ts';
+import { pathsToReview } from './mask/index.ts';
+import type { PathToReview } from './mask/index.ts';
 import { readStructure, sampleColumn } from './structure/index.ts';
 import type {
   Column,
@@ -14,6 +16,8 @@ import type {
 
 export interface DiscoveredColumn extends Column {
   suggestion: Suggestion;
+  /** Null: not JSON, or JSON whose keys are data. */
+  jsonPaths: PathToReview[] | null;
 }
 
 export interface DiscoveredTable extends Omit<Table, 'columns'> {
@@ -70,7 +74,8 @@ export async function discover(
         today,
       });
       if (problem !== null) suggestion.reason += `; ${problem}`;
-      columns.push({ ...column, suggestion });
+      const jsonPaths = suggestion.kind === 'json' ? pathsToReview(values) : null;
+      columns.push({ ...column, suggestion, jsonPaths });
     }
     tables.push({ ...table, columns });
   }

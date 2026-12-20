@@ -1,5 +1,5 @@
 import { readPath, writePath } from './path.ts';
-import { suggestedAction } from '../detect/index.ts';
+import { looksLikeData, suggestedAction } from '../detect/index.ts';
 import type { Kind } from '../detect/index.ts';
 import type { ColumnType } from '../types.ts';
 
@@ -145,6 +145,10 @@ function readPaths(value: unknown): Map<string, PathRule> {
   for (const [text, rule] of Object.entries(value)) {
     const path = readPath(text);
     if (path === null) throw new InvalidMaskError('A path can’t be read. Example: $.contact.email');
+    // It would put someone's data into our database, and the value is left out anyway (ADR-021).
+    if (path.some((key) => key !== null && looksLikeData(key))) {
+      throw new InvalidMaskError('A path has a key that looks like data itself.');
+    }
     rules.set(writePath(path), readPathRule(rule));
   }
   return rules;

@@ -1,4 +1,5 @@
 import type { Discovery } from '@decoyline/engine/discover';
+import { masksFor, suggestMask } from '@decoyline/engine/masks';
 import { sql } from '@decoyline/engine/sql';
 import type pg from 'pg';
 
@@ -126,7 +127,7 @@ async function saveColumns(
 ): Promise<Difference> {
   const found = JSON.stringify(
     tables.flatMap(({ schema, name: table, columns }) =>
-      columns.map(({ name, typeName, type, nullable, unique, generated, suggestion }) => ({
+      columns.map(({ name, typeName, type, nullable, unique, generated, ...rest }) => ({
         schema,
         table,
         name,
@@ -135,27 +136,37 @@ async function saveColumns(
         nullable,
         unique,
         generated,
-        kind: suggestion.kind,
-        confidence: suggestion.confidence,
-        reason: suggestion.reason,
+        kind: rest.suggestion.kind,
+        confidence: rest.suggestion.confidence,
+        reason: rest.suggestion.reason,
+        masks: generated ? [] : masksFor(type),
+        proposal:
+          generated || rest.suggestion.kind === null
+            ? null
+            : suggestMask(rest.suggestion.kind, name, type),
+        paths: rest.jsonPaths,
       })),
     ),
   );
   const { rows } = await client.query<{ added: boolean }>(
     `INSERT INTO source_columns (table_id, column_name, type_name, problem, nullable, is_unique,
-                                 generated, suggested, confidence, reason)
+                                 generated, suggested, confidence, reason, masks, proposed_mask,
+                                 json_paths)
      SELECT t.id, c.name, c."typeName", c.problem, c.nullable, c."unique", c.generated, c.kind,
-            c.confidence, c.reason
+            c.confidence, c.reason, ARRAY(SELECT jsonb_array_elements_text(c.masks)),
+            c.proposal, c.paths
      FROM jsonb_to_recordset($2) AS c
        (schema text, "table" text, name text, "typeName" text, problem text, nullable boolean,
-        "unique" boolean, generated boolean, kind text, confidence smallint, reason text)
+        "unique" boolean, generated boolean, kind text, confidence smallint, reason text,
+        masks jsonb, proposal jsonb, paths jsonb)
      JOIN source_tables t
        ON t.source_id = $1 AND t.schema_name = c.schema AND t.table_name = c."table"
      ON CONFLICT (table_id, column_name) DO UPDATE
        SET type_name = excluded.type_name, problem = excluded.problem,
            nullable = excluded.nullable, is_unique = excluded.is_unique,
            generated = excluded.generated, suggested = excluded.suggested,
-           confidence = excluded.confidence, reason = excluded.reason, gone_at = NULL
+           confidence = excluded.confidence, reason = excluded.reason, masks = excluded.masks,
+           proposed_mask = excluded.proposed_mask, json_paths = excluded.json_paths, gone_at = NULL
      RETURNING old.id IS NULL OR old.gone_at IS NOT NULL AS added`,
     [sourceId, found],
   );

@@ -66,14 +66,17 @@ export interface Link {
   indexed: boolean;
 }
 
-/** A rule about one column, which PostgreSQL's own functions can decide. */
+/** A rule of a table about its own rows. */
 export interface Check {
   schema: string;
   table: string;
-  column: string;
+  columns: string[];
   name: string;
-  /** SQL written by PostgreSQL. It can hold a value someone typed, so it stays in memory. */
-  expression: string;
+  /**
+   * SQL written by PostgreSQL. It can hold a value someone typed, so it stays in memory. Null if it
+   * calls a function that someone wrote: that isn't run in production.
+   */
+  expression: string | null;
 }
 
 export interface Structure {
@@ -221,21 +224,23 @@ WHERE k.contype = 'f' AND k.conparentid = 0) link
 GROUP BY 1, 2, 3, 4
 ORDER BY 1, 2, 3, 4`;
 
-/** A function someone wrote isn't run in production, so a rule that calls one isn't listed. */
 const CHECKS = `
-SELECT n.nspname::text AS schema, c.relname::text AS "table", a.attname::text AS "column",
-       k.conname::text AS name, pg_get_expr(k.conbin, k.conrelid) AS expression
+SELECT n.nspname::text AS schema, c.relname::text AS "table",
+       ARRAY(SELECT a.attname::text FROM pg_attribute a
+             WHERE a.attrelid = c.oid AND a.attnum = ANY (k.conkey) ORDER BY a.attnum) AS columns,
+       k.conname::text AS name,
+       CASE WHEN NOT EXISTS (
+         SELECT FROM pg_depend d
+         WHERE d.classid = 'pg_constraint'::regclass AND d.objid = k.oid
+           AND d.refclassid IN ('pg_proc'::regclass, 'pg_operator'::regclass)
+           AND NOT EXISTS (SELECT FROM pg_depend e
+                           WHERE e.classid = d.refclassid AND e.objid = d.refobjid
+                             AND e.deptype = 'e'))
+       THEN pg_get_expr(k.conbin, k.conrelid) END AS expression
 FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
-JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.conkey[1]
-WHERE k.contype = 'c' AND cardinality(k.conkey) = 1 AND c.oid = ANY ($1::oid[])
-  AND NOT EXISTS (
-    SELECT FROM pg_depend d
-    WHERE d.classid = 'pg_constraint'::regclass AND d.objid = k.oid
-      AND d.refclassid IN ('pg_proc'::regclass, 'pg_operator'::regclass)
-      AND NOT EXISTS (SELECT FROM pg_depend e
-                      WHERE e.classid = d.refclassid AND e.objid = d.refobjid AND e.deptype = 'e'))
-ORDER BY 1, 2, 3, 4`;
+WHERE k.contype = 'c' AND cardinality(k.conkey) > 0 AND c.oid = ANY ($1::oid[])
+ORDER BY 1, 2, 4`;
 
 interface TableRow extends Omit<Table, 'columns'> {
   id: number;

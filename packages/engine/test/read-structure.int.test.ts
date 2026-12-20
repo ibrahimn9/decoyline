@@ -59,13 +59,13 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
     expect(structure.firstLabels.get('types.mood')).toBe('calm');
   });
 
-  it('lists what must not repeat, what chooses a partition, and simple checks', () => {
+  it('lists what must not repeat, what chooses a partition, and checks', () => {
     expect(table('crm', 'customers').uniqueSets).toEqual([['id'], ['email']]);
     expect(table('crm', 'addresses').uniqueSets).toEqual([['id'], ['id', 'customer_id']]);
     expect(table('sales', 'orders').partitionColumns).toEqual(['placed_on']);
     expect(table('crm', 'customers').partitionColumns).toEqual([]);
     expect(table('crm', 'customers').longValues).toBe(false);
-    const checks = structure.checks.map(({ table: name, column: on }) => `${name}.${on}`);
+    const checks = structure.checks.map(({ table: name, columns }) => `${name}.${columns.join()}`);
     expect(checks).toContain('order_lines.quantity');
     expect(checks).toContain('attachments.subject_type');
     expect(checks).toContain('mandatory.m_checked');

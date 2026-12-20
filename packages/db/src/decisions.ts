@@ -1,3 +1,4 @@
+import { InvalidMaskError, readMask } from '@decoyline/engine/masks';
 import type pg from 'pg';
 
 import { inTransaction } from './transaction.ts';
@@ -6,6 +7,8 @@ export type DecisionErrorCode =
   | 'not_found'
   | 'reason_required'
   | 'mask_kind_required'
+  | 'mask_does_not_fit'
+  | 'mask_options_refused'
   | 'cannot_be_copied'
   | 'changed'
   | 'nothing_to_undo'
@@ -48,6 +51,7 @@ interface ColumnRow {
   problem: string | null;
   generated: boolean;
   suggested: string | null;
+  masks: string[];
   rule: StoredRule;
 }
 
@@ -119,7 +123,7 @@ async function lockColumns(
   // In id order, so that two groups can't each wait for a column of the other.
   const { rows } = await client.query<ColumnRow>(
     `SELECT c.id, concat_ws('.', t.schema_name, t.table_name, c.column_name) AS label,
-            c.type_name AS "typeName", c.problem, c.generated, c.suggested,
+            c.type_name AS "typeName", c.problem, c.generated, c.suggested, c.masks,
             jsonb_build_object('state', r.state, 'mask_kind', r.mask_kind, 'options', r.options,
                                'reason', r.reason, 'for_type', r.for_type) AS rule
      FROM column_rules r
@@ -172,6 +176,12 @@ async function saveDecisions(
     'Say what to replace the values with.',
     (d) => (d.state === 'masked') !== Boolean(d.maskKind),
   );
+  refuse(
+    'mask_does_not_fit',
+    'This column can’t hold this kind of fake.',
+    ({ maskKind }, column) => Boolean(maskKind) && !column?.masks.includes(maskKind ?? ''),
+  );
+  refuseOptions(decisions);
   // Anything but plain data: "can't tell" may be personal too (FR-COL-05).
   refuse(
     'reason_required',
@@ -185,7 +195,7 @@ async function saveDecisions(
     const to: StoredRule = {
       state: decision.state,
       mask_kind: decision.maskKind ?? null,
-      options: decision.options ?? {},
+      options: decision.state === 'masked' ? (decision.options ?? {}) : {},
       reason: decision.reason?.trim() ?? null,
       for_type: decision.forType,
     };
@@ -214,6 +224,27 @@ async function saveDecisions(
         column.label,
         JSON.stringify({ column_id: column.id, from: column.rule, to }),
       ],
+    );
+  }
+}
+
+/** Says what is wrong with the first. All that are wrong are named. */
+function refuseOptions(decisions: readonly ColumnDecision[]): void {
+  const wrong = decisions.flatMap(({ columnId, maskKind, options }) => {
+    if (!maskKind) return [];
+    try {
+      readMask(maskKind, options ?? {});
+      return [];
+    } catch (error) {
+      if (!(error instanceof InvalidMaskError)) throw error;
+      return { columnId, message: error.message };
+    }
+  });
+  if (wrong[0]) {
+    throw new DecisionError(
+      'mask_options_refused',
+      wrong[0].message,
+      wrong.map(({ columnId }) => columnId),
     );
   }
 }

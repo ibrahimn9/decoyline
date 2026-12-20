@@ -97,16 +97,13 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
     expect(table?.columns.slice(-2).map(({ type }) => type.modifier)).toEqual([16, 16]);
   });
 
-  it('lists only checks of one column that PostgreSQL decides by itself', () => {
+  it('lists checks, without the text of those that call someone’s function', () => {
     const checks = structure.checks.filter(({ table }) => table === 'unrepeated');
+    const at = { schema: 'public', table: 'unrepeated' };
     expect(checks).toEqual([
-      {
-        schema: 'public',
-        table: 'unrepeated',
-        column: 'a',
-        name: 'unrepeated_a_check',
-        expression: "(a <> ''::text)",
-      },
+      { ...at, columns: ['a'], name: 'unrepeated_a_check', expression: "(a <> ''::text)" },
+      { ...at, columns: ['b'], name: 'unrepeated_b_check', expression: null },
+      { ...at, columns: ['a', 'b'], name: 'unrepeated_check', expression: '(a <> b)' },
     ]);
   });
 

@@ -8,6 +8,7 @@
     "./detect": "./src/detect/index.ts",
     "./discover": "./src/discover.ts",
     "./mask": "./src/mask/index.ts",
+    "./masks": "./src/mask/catalog.ts",
     "./plan": "./src/plan/index.ts",
     "./slice": "./src/slice/index.ts",
     "./sql": "./src/sql/index.ts",

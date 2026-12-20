@@ -47,7 +47,8 @@ describe.each(testedMajors())('what a plan says about masks on PostgreSQL %i', (
           number bigint PRIMARY KEY,
           person_id bigint NOT NULL REFERENCES people,
           to_email citext REFERENCES people (email),
-          sent date
+          sent date,
+          CONSTRAINT sent_later CHECK (number > 0 OR sent IS NULL)
         );
         CREATE TABLE visits (person_id integer REFERENCES people, at date);
         CREATE TABLE old_ids (id integer PRIMARY KEY, person_id integer REFERENCES people);
@@ -120,6 +121,7 @@ describe.each(testedMajors())('what a plan says about masks on PostgreSQL %i', (
     });
     expect(shown(result.problems)).toEqual([]);
     expect(shown(result.warnings)).toEqual([
+      'check_not_tried: public.letters: the check sent_later is about several columns, so it wasn’t tried. The refresh fails if a row breaks it.',
       'must_be_empty: public.people.contact can only be left out, but may not be empty. The copy allows it to be empty.',
       'no_primary_key: public.visits has no primary key. Its rows are found by their place, which holds for one refresh only.',
     ]);
@@ -183,6 +185,9 @@ describe.each(testedMajors())('what a plan says about masks on PostgreSQL %i', (
       'check_fails: public.people.name: Some fakes would break the check people_name_check. Choose another kind, or keep it.',
       'check_fails: public.people.short: Some fakes would break the type public.short_email. Choose another kind, or keep it.',
     ]);
+    expect(shown(result.warnings)).toContain(
+      'check_not_tried: public.people: the check people_checked_check calls a function we don’t run, so it wasn’t tried. The refresh fails if a row breaks it.',
+    );
   });
 
   it('notices that a list of names doesn’t suit a check', async () => {

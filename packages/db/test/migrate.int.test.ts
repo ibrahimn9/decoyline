@@ -18,6 +18,7 @@ const ALL = [
   '0004_jobs.sql',
   '0005_tls_authority.sql',
   '0006_slices.sql',
+  '0007_masks.sql',
 ];
 
 let server: MetaServer;
@@ -70,7 +71,7 @@ describe('migrate (tech spec §3)', () => {
     await expect(run(edited)).rejects.toThrow('0001_schema.sql was edited after it ran');
 
     const older = await changedMigrations((path) => rm(join(path, ALL.at(-1) ?? '')));
-    await expect(run(older)).rejects.toThrow(/has 0006_slices\.sql, but this version/);
+    await expect(run(older)).rejects.toThrow(/has 0007_masks\.sql, but this version/);
   });
 
   it('keeps nothing of a failed migration', async () => {

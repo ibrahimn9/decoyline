@@ -97,6 +97,13 @@ describe.each(testedMajors())('discover on PostgreSQL %i (LLD 2 §4, §5)', (maj
     }
   });
 
+  it('lists the common paths of JSON, without the rare ones (FR-COL-08, ADR-021)', () => {
+    const columns = found.tables.flatMap((table) => table.columns);
+    const profile = columns.find(({ name }) => name === 'profile');
+    expect(profile?.jsonPaths?.map(({ path }) => path)).toEqual(['$.newsletter', '$.nickname']);
+    expect(columns.find(({ name }) => name === 'email')?.jsonPaths).toBeNull();
+  });
+
   it('returns no original value at all (BR-31)', () => {
     expect(CANARIES.length).toBeGreaterThan(100);
     expect(searchText(JSON.stringify(found), 'discovery')).toEqual([]);

@@ -159,6 +159,7 @@ describe("the two accounts' rights (LLD 1)", () => {
           AND (a.account = 'decoyline_api' OR p.pronamespace = 'public'::regnamespace)
         ORDER BY 1, 2`);
       expect(rows).toEqual([
+        { account: 'decoyline_api', name: 'request_mask_key(uuid)' },
         { account: 'decoyline_api', name: 'request_plan(uuid)' },
         { account: 'decoyline_api', name: 'request_source_read(uuid)' },
         { account: 'decoyline_worker', name: 'request_plan(uuid)' },

@@ -59,15 +59,24 @@ export async function tryFakes(
   for (const [index, { label, columns }] of masks.entries()) {
     const table = tables[index];
     if (!table || table.problem !== null) continue;
+    const rules = checks.filter((check) =>
+      sameTable({ schema: check.schema, name: check.table }, table),
+    );
+    const changed = new Set(
+      columns.filter(({ treatment }) => treatment.do !== 'keep').map(({ name }) => name),
+    );
+    for (const check of rules) {
+      if (canTry(check) || !check.columns.some((name) => changed.has(name))) continue;
+      warnings.push({
+        code: 'check_not_tried',
+        message: `${label}: the check ${check.name} ${check.expression === null ? 'calls a function we don’t run' : 'is about several columns'}, so it wasn’t tried. The refresh fails if a row breaks it.`,
+      });
+    }
     for (const masked of columns) {
       const column = table.columns.find(({ name }) => name === masked.name);
       const tried = trySamples(masked, maskKey, settings);
       if (!column || !tried) continue;
-      const own = checks.filter(
-        (check) =>
-          sameTable({ schema: check.schema, name: check.table }, table) &&
-          check.column === masked.name,
-      );
+      const own = rules.filter((check) => canTry(check) && check.columns[0] === masked.name);
       for (const check of [null, ...own]) {
         if (check === null && !hasOwnType(column)) continue;
         const refused = await refusedBy(session, column, check, tried);
@@ -90,6 +99,7 @@ export async function tryFakes(
   return { problems, warnings };
 }
 
+const canTry = ({ columns, expression }: Check) => columns.length === 1 && expression !== null;
 const hasOwnType = ({ typeName: name }: Column) => name.includes('.') || name.startsWith('"');
 const treatmentIsBlank = ({ treatment }: MaskedColumn) =>
   treatment.do === 'leave_out' || (treatment.do === 'mask' && treatment.mask.kind === 'blank');
@@ -196,7 +206,7 @@ async function refusedBy(
   const type = typeName(column.typeName);
   const refuses = async (values: readonly string[]): Promise<boolean[]> => {
     const passed = sql`unnest($1::text[])`;
-    const condition = check ? writtenByPostgres(check.expression) : sql`true`;
+    const condition = check?.expression ? writtenByPostgres(check.expression) : sql`true`;
     const { rows } = await client.query<{ refused: boolean[] }>(
       sql`SELECT array_agg(${condition} IS FALSE) AS refused
           FROM (SELECT (${passed})::${type} AS ${quoteIdent(column.name)}) sample`,

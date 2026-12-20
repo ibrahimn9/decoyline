@@ -1,7 +1,10 @@
 import type { PathRule } from './catalog.ts';
 import { writePath } from './path.ts';
 import type { JsonPath } from './path.ts';
-import { DEEPEST, looksLikeData, MOST_KEYS } from '../detect/index.ts';
+import { DEEPEST, kindOfText, looksLikeData, MOST_KEYS, PATH_SHARE } from '../detect/index.ts';
+import type { Kind } from '../detect/index.ts';
+import { reveal } from '../original.ts';
+import type { Original } from '../original.ts';
 
 /** Longer values are left out (LLD 4 §4). */
 export const LONGEST_JSON = 1_000_000;
@@ -68,6 +71,49 @@ export function commonKeys(values: Iterable<string>): ReadonlySet<string> {
       )
       .map(([name]) => name),
   );
+}
+
+/** A place in JSON that a person can decide about (FR-COL-08). Never a value. */
+export interface PathToReview {
+  path: string;
+  /** What its values look like; null if nothing was recognised. */
+  kind: Kind | null;
+}
+
+/** The paths of plain values that are reached through common keys only, in a fixed order. */
+export function pathsToReview(values: readonly Original[]): PathToReview[] {
+  const texts = values.map(reveal);
+  const common = commonKeys(texts);
+  const paths = new Map<string, { seen: number; kinds: Map<Kind, number> }>();
+  const visit = (value: Json, path: JsonPath): void => {
+    if (value === null || path.length > DEEPEST) return;
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item, [...path, null]);
+    } else if (typeof value === 'object' && !(value instanceof JsonNumber)) {
+      for (const [key, item] of Object.entries(value)) {
+        const below = [...path, key];
+        // A rare key may be data, so nothing below it is listed either.
+        if (common.has(writePath(below))) visit(item, below);
+      }
+    } else {
+      const name = writePath(path);
+      const entry = paths.get(name) ?? { seen: 0, kinds: new Map<Kind, number>() };
+      paths.set(name, entry);
+      entry.seen += 1;
+      const kind = kindOfText(value instanceof JsonNumber ? value.text : String(value));
+      if (kind) entry.kinds.set(kind, (entry.kinds.get(kind) ?? 0) + 1);
+    }
+  };
+  for (const text of texts) {
+    const value = parse(text);
+    if (value !== undefined) visit(value, []);
+  }
+  return [...paths]
+    .map(([path, { seen, kinds }]) => {
+      const [most] = [...kinds].sort((a, b) => b[1] - a[1]);
+      return { path, kind: most && most[1] / seen >= PATH_SHARE ? most[0] : null };
+    })
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
 /** What was left out of JSON values, for the report. Counts only. */

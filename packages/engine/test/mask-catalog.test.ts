@@ -38,6 +38,7 @@ describe('masks a column can have (FR-MSK-01, FR-MSK-05)', () => {
     ['json', { paths: { '$.a': { do: 'mask' } } }],
     ['json', { paths: { '$.a': { do: 'mask', kind: 'name', basedOn: 'id' } } }],
     ['json', { paths: { '$.a': { do: 'copy' } } }],
+    ['json', { paths: { '$["nadia@shop.example"].a': { do: 'keep' } } }],
   ])('refuses what it doesn’t know: %s %j', (kind, options) => {
     expect(() => readMask(kind, options)).toThrow(
       expect.objectContaining({ name: 'InvalidMaskError' }) as Error,

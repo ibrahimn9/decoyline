@@ -52,6 +52,45 @@ const mask = (one: TableToMask, common = new Map<string, ReadonlySet<string>>())
   maskTable(one, KEY, SETTINGS, common);
 
 describe('masking a table', () => {
+  it('makes the fakes it made before (FR-MSK-02)', () => {
+    // If this fails, every copy of every user changes. Do it only on purpose.
+    const kinds: [string, string, Change?][] = [
+      ['42', 'identifier', { type: INTEGER }],
+      ['42', 'identifier', { type: type('integer', 'int8'), key: { bits: 52 } }],
+      ['0b0a7f0e-5a51-4c0e-9d1c-1d2f3a4b5c6d', 'identifier', { type: type('uuid', 'uuid') }],
+      ['A-42', 'identifier'],
+      ['Nadia Benali', 'name'],
+      ['nadia@shop.example', 'email'],
+      ['+33 6 12 34 56 78', 'phone'],
+      ['5 rue Haute, Lyon', 'address'],
+      ['Haute SARL', 'company'],
+      ['1987-03-09', 'date_of_birth', { type: type('date', 'date') }],
+      ['1234.50', 'amount', { type: type('number', 'numeric') }],
+      ['10.1.2.3', 'ip'],
+      ['{"a":"text"}', 'json', { options: { paths: { '$.a': { do: 'mask', kind: 'name' } } } }],
+    ];
+    const { apply } = mask(
+      table(kinds.map(([, kind, change], i) => column(`c${i}`, kind, change))),
+    );
+    expect(apply([kinds.map(([original]) => original)])[0]).toMatchInlineSnapshot(`
+      [
+        "1929358807",
+        "7700109238965152",
+        "d920b582-988c-427d-a745-08a8e550f905",
+        "k_zdq6hgzhswdvxn82578f1bwkxf",
+        "Simon Fraser",
+        "blake.walsh.dp09c10b65hrmpg9@example.com",
+        "+33 6 39 98 90 64",
+        "186 Ivy Drive, 75201 Dallas",
+        "Juniper Knight Group",
+        "1986-12-26",
+        "1122.51",
+        "192.0.2.50",
+        "{"a":"Mason Marshall"}",
+      ]
+    `);
+  });
+
   it('reads only what it needs, and writes every column', () => {
     const { read, write, apply } = mask(
       table([
