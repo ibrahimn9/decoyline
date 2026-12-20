@@ -33,6 +33,14 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
         CREATE INDEX ON partly_indexed (parent_id) WHERE note IS NOT NULL;
         CREATE INDEX ON partly_indexed (note, parent_id);
 
+        CREATE TABLE pairs (a integer, b integer, PRIMARY KEY (a, b));
+        CREATE TABLE whole_match (a integer, b integer NOT NULL,
+          FOREIGN KEY (a, b) REFERENCES pairs MATCH FULL);
+        CREATE TABLE part_match (a integer, b integer NOT NULL, FOREIGN KEY (a, b) REFERENCES pairs);
+
+        CREATE TABLE twice (parent_id integer REFERENCES parents);
+        ALTER TABLE twice ADD FOREIGN KEY (parent_id) REFERENCES parents NOT VALID;
+
         CREATE TABLE dropped (a integer, b integer PRIMARY KEY, c integer REFERENCES parents);
         ALTER TABLE dropped DROP COLUMN a;
 
@@ -73,6 +81,18 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
       { childColumns: ['parent_id'], parent: 'parents', indexed: false },
     ]);
     expect(linksOf('events_old')).toEqual([]);
+  });
+
+  it('knows which links PostgreSQL guarantees, and which can be emptied', () => {
+    const flags = (name: string) =>
+      structure.links
+        .filter(({ child }) => child.name === name)
+        .map(({ enforced, nullable }) => ({ enforced, nullable }));
+    expect(flags('unchecked')).toEqual([{ enforced: false, nullable: true }]);
+    expect(flags('events')).toEqual([{ enforced: false, nullable: true }]);
+    expect(flags('twice')).toEqual([{ enforced: true, nullable: true }]);
+    expect(flags('part_match')).toEqual([{ enforced: true, nullable: true }]);
+    expect(flags('whole_match')).toEqual([{ enforced: true, nullable: false }]);
   });
 
   it('does not count an index that cannot find every child row', () => {

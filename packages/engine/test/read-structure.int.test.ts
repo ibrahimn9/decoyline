@@ -47,12 +47,14 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
       name: 'email',
       typeName: 'text',
       type: { family: 'text', array: false, range: false, problem: null },
+      operatorSchema: 'pg_catalog',
       nullable: false,
       unique: true,
       generated: false,
     });
     expect(column('crm', 'customers', 'phone')).toMatchObject({ nullable: true, unique: false });
     expect(column('objects', 'tickets', 'summary')).toMatchObject({ generated: true });
+    expect(column('types', 'scalars', 'c_citext')?.operatorSchema).not.toBe('pg_catalog');
     expect(column('types', 'scalars', 'c_varchar')?.typeName).toBe('character varying(40)');
     expect(column('types', 'scalars', 'c_enum')).toMatchObject({
       typeName: 'types.mood',

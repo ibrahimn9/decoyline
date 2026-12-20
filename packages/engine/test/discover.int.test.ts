@@ -138,6 +138,7 @@ describe('sampling', () => {
     name,
     typeName: 'text',
     type: { family: 'text' as const, array: false, range: false, problem: null },
+    operatorSchema: 'pg_catalog',
     nullable: true,
     unique: false,
     generated: false,

@@ -5,7 +5,7 @@ import type { Definition } from './definitions.ts';
 import { readNotCopied } from './not-copied.ts';
 import type { NotCopied } from './not-copied.ts';
 import type { SourceSession } from './source.ts';
-import { describeType } from '../types.ts';
+import { describeType, operatorSchema } from '../types.ts';
 import type { ColumnType, TypeRow } from '../types.ts';
 
 export interface Column {
@@ -13,6 +13,8 @@ export interface Column {
   /** As PostgreSQL writes it, with its length and schema: `character varying(40)`. */
   typeName: string;
   type: ColumnType;
+  /** Where the `=` of its type is: `pg_catalog`, or the schema of an extension. */
+  operatorSchema: string;
   nullable: boolean;
   /** A unique index covers exactly this column. */
   unique: boolean;
@@ -44,7 +46,10 @@ export interface Link {
   parent: TableName;
   childColumns: string[];
   parentColumns: string[];
+  /** The link can be emptied. */
   nullable: boolean;
+  /** PostgreSQL guarantees that the parent exists. */
+  enforced: boolean;
   /** An index can find the child rows of a parent. */
   indexed: boolean;
 }
@@ -118,7 +123,9 @@ LEFT JOIN pg_extension e ON e.oid = d.refobjid`;
  * 18) is compared without its last column, the period: that gives every row it could need.
  */
 const LINKS = `
-SELECT DISTINCT
+SELECT "childId", "parentId", "childColumns", "parentColumns", bool_and(nullable) AS nullable,
+       bool_or(enforced) AS enforced, bool_and(indexed) AS indexed
+FROM (SELECT
   coalesce(pg_partition_root(k.conrelid), k.conrelid)::oid::integer AS "childId",
   coalesce(pg_partition_root(k.confrelid), k.confrelid)::oid::integer AS "parentId",
   ARRAY(SELECT a.attname::text FROM unnest(x.child) WITH ORDINALITY AS key (number, position)
@@ -127,8 +134,14 @@ SELECT DISTINCT
   ARRAY(SELECT a.attname::text FROM unnest(x.parent) WITH ORDINALITY AS key (number, position)
         JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = key.number
         ORDER BY key.position) AS "parentColumns",
-  EXISTS (SELECT FROM pg_attribute a
-          WHERE a.attrelid = k.conrelid AND a.attnum = ANY (x.child) AND NOT a.attnotnull) AS nullable,
+  -- With MATCH FULL, one empty column isn't enough: all of them must be.
+  (SELECT CASE WHEN k.confmatchtype = 'f' THEN bool_and(NOT a.attnotnull)
+               ELSE bool_or(NOT a.attnotnull) END
+   FROM pg_attribute a
+   WHERE a.attrelid = k.conrelid AND a.attnum = ANY (x.child)) AS nullable,
+  -- A link of one partition says nothing about the rows of the others.
+  k.convalidated AND coalesce((to_jsonb(k) ->> 'conenforced')::boolean, true)
+    AND coalesce(pg_partition_root(k.conrelid), k.conrelid) = k.conrelid AS enforced,
   EXISTS (SELECT FROM pg_index i
           WHERE i.indrelid = k.conrelid AND i.indisvalid AND i.indpred IS NULL
             AND i.indnkeyatts >= cardinality(x.child)
@@ -139,13 +152,14 @@ CROSS JOIN LATERAL (
          CASE WHEN period THEN trim_array(k.confkey, 1) ELSE k.confkey END AS parent
   FROM (SELECT coalesce((to_jsonb(k) ->> 'conperiod')::boolean, false) AS period) p
 ) x
-WHERE k.contype = 'f' AND k.conparentid = 0
-ORDER BY 1, 2, 3`;
+WHERE k.contype = 'f' AND k.conparentid = 0) link
+GROUP BY 1, 2, 3, 4
+ORDER BY 1, 2, 3, 4`;
 
 interface TableRow extends Omit<Table, 'columns'> {
   id: number;
 }
-interface ColumnRow extends Omit<Column, 'type'> {
+interface ColumnRow extends Omit<Column, 'type' | 'operatorSchema'> {
   tableId: number;
   typeId: number;
 }
@@ -173,7 +187,11 @@ export async function readStructure({ client, version }: SourceSession): Promise
   for (const { tableId, typeId, ...column } of await rows<ColumnRow>(client, COLUMNS, [
     [...tables.keys()],
   ])) {
-    tables.get(tableId)?.columns.push({ ...column, type: describeType(typeId, types) });
+    tables.get(tableId)?.columns.push({
+      ...column,
+      type: describeType(typeId, types),
+      operatorSchema: operatorSchema(typeId, types),
+    });
   }
 
   const links: Link[] = [];

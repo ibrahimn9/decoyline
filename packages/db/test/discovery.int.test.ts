@@ -53,6 +53,7 @@ function column(name: string, change: Partial<DiscoveredColumn> = {}): Discovere
     name,
     typeName: 'text',
     type: { family: 'text', array: false, range: false, problem: null },
+    operatorSchema: 'pg_catalog',
     nullable: true,
     unique: false,
     generated: false,
@@ -222,6 +223,7 @@ describe('comparing with last time (LLD 2 §3)', () => {
       childColumns: ['user_id'],
       parentColumns: ['id'],
       nullable: true,
+      enforced: true,
       indexed: false,
     };
     const save = (links: Discovery['links']) =>
