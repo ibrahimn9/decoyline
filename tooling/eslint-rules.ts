@@ -34,6 +34,13 @@ const noBackDoor: ImportPattern = {
 /** detect, slice and mask: the same input always gives the same answer (tech spec §2). */
 const PURE = 'detect, slice and mask are pure: no database driver, clock, random source or I/O.';
 
+/** Opening an original value is for detection, masking and the leak check (tech spec §3). */
+const noReveal: ImportPattern = {
+  regex: '(^|/)original\\.ts$',
+  importNames: ['reveal'],
+  message: 'Only detection, masking and the leak check may open an original value (BR-31).',
+};
+
 const pureImports: ImportPattern[] = [
   noDrivers(PURE),
   { regex: '^node:(?!(crypto|buffer|util)$)', message: PURE },
@@ -136,7 +143,7 @@ export const projectConfigs: Linter.Config[] = [
   {
     name: 'decoyline/engine',
     files: ['packages/engine/src/**'],
-    rules: imports({
+    rules: imports(noReveal, {
       regex: '^(@nestjs/|react|fastify|@decoyline/(?!contracts(/|$)))',
       message: 'The engine has no framework inside, so it can be replaced (ADR-002).',
     }),
@@ -145,6 +152,11 @@ export const projectConfigs: Linter.Config[] = [
     name: 'decoyline/engine-pure',
     files: PURE_FILES,
     rules: { ...imports(...pureImports), ...syntax(...sqlSyntax, ...pureSyntax), ...pureRules },
+  },
+  {
+    name: 'decoyline/engine-slice',
+    files: ['packages/engine/src/slice/**'],
+    rules: imports(noReveal, ...pureImports),
   },
   {
     name: 'decoyline/contracts',

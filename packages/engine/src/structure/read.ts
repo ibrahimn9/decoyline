@@ -5,8 +5,8 @@ import type { Definition } from './definitions.ts';
 import { readNotCopied } from './not-copied.ts';
 import type { NotCopied } from './not-copied.ts';
 import type { SourceSession } from './source.ts';
-import { describeType } from './types.ts';
-import type { ColumnType, TypeRow } from './types.ts';
+import { describeType } from '../types.ts';
+import type { ColumnType, TypeRow } from '../types.ts';
 
 export interface Column {
   name: string;

@@ -57,6 +57,20 @@ describe('import rules (tech spec §2)', () => {
     ]);
   });
 
+  it('lets only detection and masking open an original value', async () => {
+    const code = "import { reveal } from '../original.ts';";
+    for (const module of ['structure', 'copy', 'slice']) {
+      expect(await problems(`packages/engine/src/${module}/x.ts`, code), module).toEqual([
+        expect.stringMatching(/may open an original value/),
+      ]);
+    }
+    for (const module of ['detect', 'mask']) {
+      expect(await problems(`packages/engine/src/${module}/x.ts`, code), module).toEqual([]);
+    }
+    const wrapping = "import { Original } from '../original.ts';";
+    expect(await problems('packages/engine/src/structure/x.ts', wrapping)).toEqual([]);
+  });
+
   it('lets the API import nothing from the engine except sql', async () => {
     const file = 'apps/api/src/x.ts';
     expect(await problems(file, importing('@decoyline/engine/sql'))).toEqual([]);

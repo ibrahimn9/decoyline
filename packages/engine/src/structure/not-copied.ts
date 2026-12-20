@@ -1,6 +1,6 @@
 import type pg from 'pg';
 
-import { ALLOWED_EXTENSIONS } from './types.ts';
+import { ALLOWED_EXTENSIONS } from '../types.ts';
 
 /** Something of the source that no copy will have (FR-SRC-04). */
 export interface NotCopied {
