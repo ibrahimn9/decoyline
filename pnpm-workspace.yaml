@@ -9,3 +9,7 @@ allowBuilds:
   cpu-features: false
   protobufjs: false
   ssh2: false
+
+# The engine's tests use our test containers, and those quote names with engine/sql. Both run from
+# source, so no build order is needed. Lint keeps the packages' real imports one-way.
+ignoreWorkspaceCycles: true

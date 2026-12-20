@@ -176,9 +176,9 @@ export const projectConfigs: Linter.Config[] = [
     name: 'decoyline/api',
     files: ['apps/api/src/**'],
     rules: imports(noDrivers('Apps reach our database through @decoyline/db.'), {
-      regex: '^@decoyline/engine(?!/sql$)',
+      regex: '^@decoyline/(engine(?!/sql$)|runtime/)',
       message:
-        "The API can't reach a source or open secrets, so it may import only @decoyline/engine/sql (tech spec §2, ADR-011).",
+        "The API can't reach a source or open secrets, so it may import only @decoyline/engine/sql and @decoyline/runtime (tech spec §2, ADR-011).",
     }),
   },
   {

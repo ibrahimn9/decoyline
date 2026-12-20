@@ -25,6 +25,7 @@
     "stack:up": "sh scripts/stack.sh up",
     "stack:down": "sh scripts/stack.sh down",
     "stack:reset": "sh scripts/stack.sh reset",
+    "keys:create": "node packages/runtime/src/cli/create-keys.ts",
     "db:migrate": "node --env-file-if-exists=infra/compose/.env packages/db/src/cli/migrate.ts"
   },
   "devDependencies": {

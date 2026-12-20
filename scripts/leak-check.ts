@@ -1,11 +1,14 @@
 // `pnpm leak:check`: runs what exists of Decoyline beside the canary source, then searches
 // everything it wrote (tech spec §6). Needs `pnpm build` first.
 //
-// TODO(M5): this is only the frame. There is no refresh yet, so no part of Decoyline reads the
-// source, and a clean result proves nothing about leaks. Each milestone moves its line out of
-// NOT_COVERED by running that part here; M5 adds the full pipeline and the crashes.
+// TODO(M5): this covers reading a source, and nothing after it. There is no refresh yet, so a clean
+// result says nothing about copies. Each milestone moves its line out of NOT_COVERED by running
+// that part here; M5 adds the full pipeline and the crashes.
 
 import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
@@ -20,8 +23,10 @@ import {
 } from '@decoyline/testing';
 import type { Finding } from '@decoyline/testing';
 
+import { connectPool, requestSourceRead } from '../packages/db/src/index.ts';
+import { sealPassword } from '../packages/runtime/src/index.ts';
+
 const NOT_COVERED = [
-  'reading the structure and sampling columns (M2)',
   'plans and chosen keys (M3)',
   'masking (M4)',
   'refreshes, masters, copies, the product’s own leak check, and crashes (M5)',
@@ -40,8 +45,9 @@ async function runProcess(
   script: string,
   environment: Record<string, string>,
   during?: () => Promise<void>,
+  parameters: string[] = [],
 ): Promise<Run> {
-  const child = spawn(process.execPath, [script], {
+  const child = spawn(process.execPath, [script, ...parameters], {
     // Only what is listed here, so that no setting of this machine changes the result.
     env: { PATH: process.env.PATH ?? '', ...environment },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -72,6 +78,67 @@ async function waitForHealth(url: string): Promise<string> {
   throw new Error('the api did not start: run `pnpm build` first');
 }
 
+/** Adds the canary source as the API will, asks the worker to read it, and waits for the end. */
+async function readTheSource(publicKey: Buffer, password: string): Promise<string> {
+  const pool = connectPool(urlFor(meta.adminUrl, { user: 'decoyline_api', password }), {
+    max: 1,
+    onIdleError: () => undefined,
+  });
+  try {
+    const reader = new URL(source.readerUrl);
+    const address = {
+      host: reader.hostname,
+      port: Number(reader.port),
+      database: reader.pathname.slice(1),
+      username: reader.username,
+      tlsMode: 'disable',
+      tlsAuthority: null,
+    };
+    const { rows: added } = await pool.query<{ id: string }>(
+      `INSERT INTO sources (name, host, port, database, username, tls_mode, sealed_password)
+       VALUES ('shop', $1, $2, $3, $4, $5, $6) RETURNING id`,
+      [
+        address.host,
+        address.port,
+        address.database,
+        address.username,
+        address.tlsMode,
+        await sealPassword(publicKey, reader.password, address),
+      ],
+    );
+    const id = added[0]?.id ?? '';
+    await requestSourceRead(pool, id);
+    for (let attempt = 0; attempt < 300; attempt += 1) {
+      const { rows } = await pool.query<{ error: { code: string } | null }>(
+        'SELECT read_error AS error FROM sources WHERE id = $1 AND checked_at IS NOT NULL',
+        [id],
+      );
+      if (rows[0]?.error) throw new Error(`the source was not read: ${rows[0].error.code}`);
+      if (rows[0]) return await describeReading(pool);
+      await sleep(100);
+    }
+    throw new Error('the worker did not read the source in 30 seconds');
+  } finally {
+    await pool.end();
+  }
+}
+
+/** Also proves that there was something to leak: canary columns recognised by their values. */
+async function describeReading(pool: ReturnType<typeof connectPool>): Promise<string> {
+  const { rows } = await pool.query<Record<'columns' | 'recognised' | 'objects' | 'open', number>>(
+    `SELECT (SELECT count(*) FROM source_columns)::integer AS columns,
+            (SELECT count(*) FROM source_columns WHERE reason LIKE '% of %')::integer AS recognised,
+            (SELECT count(*) FROM source_objects)::integer AS objects,
+            (SELECT count(*) FROM column_rules WHERE state <> 'needs_review')::integer AS open`,
+  );
+  const counts = rows[0];
+  if (!counts || counts.columns < 100 || counts.recognised < 5 || counts.objects < 20) {
+    throw new Error('the reading found less than the canary source holds');
+  }
+  if (counts.open > 0) throw new Error('a column was opened without a decision');
+  return `${counts.columns} columns, all waiting for review, and ${counts.objects} definitions`;
+}
+
 function requireClean(place: string, findings: Finding[]): void {
   for (const { canary, place: where } of findings) say(`  LEAK  ${canary} in ${where}`);
   if (findings.length > 0) throw new Error(`original values found in ${place}`);
@@ -84,12 +151,13 @@ function requireExit(name: string, { exitCode, output }: Run): string {
   return output;
 }
 
-const [source, meta] = await Promise.all([
+const [source, meta, secrets] = await Promise.all([
   startSampleSource(),
   startPostgres({ database: 'decoyline' }),
+  mkdtemp(join(tmpdir(), 'decoyline-leak-check-')),
 ]);
 try {
-  say('leak:check, as far as M1 goes\n');
+  say('leak:check, as far as M2 goes\n');
 
   say('The search itself');
   const inSource = await withClient(source.adminUrl, (admin) => searchDatabase(admin));
@@ -117,13 +185,24 @@ try {
       answer = await waitForHealth('http://127.0.0.1:4198/healthz');
     },
   );
+  const keyFile = join(secrets, 'seal.key');
+  const created = await runProcess('packages/runtime/src/cli/create-keys.ts', {}, undefined, [
+    keyFile,
+  ]);
+  const publicKey = requireExit('the key command', created).trim().replace('SEAL_PUBLIC_KEY=', '');
+  let reading = '';
   const worker = await runProcess(
     'apps/worker/dist/main.js',
     {
       DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_worker', password: passwords.worker }),
+      SEAL_PRIVATE_KEY_FILE: keyFile,
+      LOG_LEVEL: 'trace',
     },
-    () => sleep(1000),
+    async () => {
+      reading = await readTheSource(Buffer.from(publicKey, 'base64'), passwords.api);
+    },
   );
+  say(`  ok    the worker read the source: ${reading}`);
   for (const [name, text] of [
     ['log of the migration command', requireExit('the migration command', migrated)],
     ['log of the api', requireExit('the api', api)],
@@ -147,12 +226,12 @@ try {
     say('  ok    notices a value planted in our database');
   });
 
-  say('\nNOT COVERED: nothing reads the source yet, so this result does NOT show that');
-  say('Decoyline keeps originals inside production. Still to come:');
+  say('\nNOT COVERED: no copy is made yet, so this result does NOT show that a copy is');
+  say('free of originals. Still to come:');
   for (const part of NOT_COVERED) say(`  --    ${part}`);
 } catch (error) {
   say(`\nleak:check FAILED: ${error instanceof Error ? error.message : 'unknown error'}`);
   process.exitCode = 1;
 } finally {
-  await Promise.all([source.stop(), meta.stop()]);
+  await Promise.all([source.stop(), meta.stop(), rm(secrets, { recursive: true })]);
 }

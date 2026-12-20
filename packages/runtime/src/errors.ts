@@ -36,7 +36,8 @@ export function describeError(error: unknown, depth = 0): SafeError {
     set('column');
     set('constraint');
   } else {
-    safe.message = error.message;
+    // JSON.parse quotes the text it was given.
+    if (!(error instanceof SyntaxError)) safe.message = error.message;
     const lines = error.stack?.split('\n').filter((line) => /^\s+at /.test(line));
     if (lines?.length) safe.stack = lines.map((line) => line.trim());
   }

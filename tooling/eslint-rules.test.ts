@@ -79,6 +79,8 @@ describe('import rules (tech spec §2)', () => {
         expect.stringMatching(/can't reach a source or open secrets/),
       ]);
     }
+    expect(await problems(file, importing('@decoyline/runtime'))).toEqual([]);
+    expect(await problems(file, importing('@decoyline/runtime/secrets'))).toHaveLength(1);
     expect(await problems('apps/worker/src/x.ts', importing('@decoyline/engine/copy'))).toEqual([]);
   });
 

@@ -5,6 +5,8 @@ import { literal, quoteIdent, sql } from '@decoyline/engine/sql';
 import type { SqlText } from '@decoyline/engine/sql';
 import pg from 'pg';
 
+import { installJobQueue, JOB_QUEUE_RIGHTS } from './jobs.ts';
+
 const MIGRATIONS = new URL('../migrations/', import.meta.url);
 const FILE_NAME = /^\d{4}_[a-z0-9_]+\.sql$/;
 /** Any constant: two migration runs on one database wait for each other. */
@@ -72,6 +74,9 @@ export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
     );
     const pending = pendingMigrations(migrations, rows);
     for (const migration of pending) await apply(client, migration);
+
+    await installJobQueue(options.url);
+    await asOwner(client, () => client.query(JOB_QUEUE_RIGHTS));
     return { applied: pending.map(({ name }) => name), alreadyApplied: rows.length };
   } finally {
     await client.end();
@@ -152,6 +157,8 @@ async function prepareAccounts(
 
   await client.query(sql`REVOKE ALL ON DATABASE ${database} FROM PUBLIC`);
   await client.query(sql`GRANT CONNECT ON DATABASE ${database} TO decoyline_api, decoyline_worker`);
+  // The job queue has its own schema.
+  await client.query(sql`GRANT CREATE ON DATABASE ${database} TO decoyline_owner`);
   await client.query('GRANT USAGE, CREATE ON SCHEMA public TO decoyline_owner');
   await client.query('GRANT USAGE ON SCHEMA public TO decoyline_api, decoyline_worker');
 }

@@ -10,6 +10,12 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "@decoyline/runtime": "workspace:*"
+    "@decoyline/db": "workspace:*",
+    "@decoyline/engine": "workspace:*",
+    "@decoyline/runtime": "workspace:*",
+    "graphile-worker": "0.18.1"
+  },
+  "devDependencies": {
+    "@decoyline/testing": "workspace:*"
   }
 }

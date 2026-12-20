@@ -6,6 +6,9 @@
     "rootDir": "src",
     "rewriteRelativeImportExtensions": true,
     "preserveSymlinks": true,
+    // Types are checked by `pnpm typecheck`. Here, preserveSymlinks keeps our packages out of dist/
+    // and also hides the types of their own dependencies, so a check would fail for no reason.
+    "noCheck": true,
     "sourceMap": true
   },
   "include": ["src"]

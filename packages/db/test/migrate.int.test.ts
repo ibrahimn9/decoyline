@@ -11,7 +11,13 @@ import { PASSWORDS, apiUrl, startMetaServer, workerUrl } from './support.ts';
 import type { MetaServer } from './support.ts';
 
 const SOURCE = fileURLToPath(new URL('../migrations/', import.meta.url));
-const ALL = ['0001_schema.sql', '0002_privileges.sql', '0003_discovery.sql'];
+const ALL = [
+  '0001_schema.sql',
+  '0002_privileges.sql',
+  '0003_discovery.sql',
+  '0004_jobs.sql',
+  '0005_tls_authority.sql',
+];
 
 let server: MetaServer;
 let url: string;
@@ -63,7 +69,7 @@ describe('migrate (tech spec §3)', () => {
     await expect(run(edited)).rejects.toThrow('0001_schema.sql was edited after it ran');
 
     const older = await changedMigrations((path) => rm(join(path, ALL.at(-1) ?? '')));
-    await expect(run(older)).rejects.toThrow(/has 0003_discovery\.sql, but this version/);
+    await expect(run(older)).rejects.toThrow(/has 0005_tls_authority\.sql, but this version/);
   });
 
   it('keeps nothing of a failed migration', async () => {

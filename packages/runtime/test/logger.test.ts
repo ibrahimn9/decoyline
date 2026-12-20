@@ -46,11 +46,32 @@ describe('logger (tech spec §3, BR-31)', () => {
     });
   });
 
+  it('does the same when the error is all there is to log', () => {
+    const { logger, output } = capture();
+    logger.error(databaseError());
+    logger.error({ err: databaseError() });
+    logger.child({ job: 1 }).error({ err: databaseError() });
+    expect(output().trim().split('\n')).toHaveLength(3);
+    expect(output()).toContain('23505');
+    expect(output()).not.toContain('secret-value');
+  });
+
   it('does the same for a database error inside another error', () => {
     const { logger, output } = capture();
     logger.error({ err: new Error('migration 0001 failed', { cause: databaseError() }) });
     expect(output()).toContain('migration 0001 failed');
     expect(output()).toContain('23505');
+    expect(output()).not.toContain('secret-value');
+  });
+
+  it('does not print the text that could not be parsed', () => {
+    const { logger, output } = capture();
+    try {
+      JSON.parse('secret-value');
+    } catch (error) {
+      logger.error({ err: error });
+    }
+    expect(output()).toContain('SyntaxError');
     expect(output()).not.toContain('secret-value');
   });
 

@@ -55,6 +55,9 @@ const SESSION = `
   SET lock_timeout = '5s';
   SET idle_in_transaction_session_timeout = '5min'`;
 
+/** Ends a query soon after we are gone. Not every system the source runs on can do this. */
+const END_WITH_US = "SET client_connection_check_interval = '5s'";
+
 export interface SourceSession {
   client: pg.Client;
   /** Major version, such as 18. */
@@ -63,11 +66,13 @@ export interface SourceSession {
 
 /**
  * Connects, refuses an unsupported version or an account that can do more than read, and runs
- * `work` inside one read-only snapshot. There is no other way to reach a source.
+ * `work` inside one read-only snapshot. There is no other way to reach a source. Aborting `signal`
+ * drops the connection, which makes the running query fail.
  */
 export async function withSource<T>(
   address: SourceAddress,
   work: (session: SourceSession) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
   const client = new pg.Client({
     host: address.host,
@@ -90,8 +95,12 @@ export async function withSource<T>(
     throw connectionError(error, address);
   }
 
+  const stop = () => void client.end().catch(() => undefined);
+  signal?.addEventListener('abort', stop, { once: true });
   try {
+    signal?.throwIfAborted();
     await client.query(SESSION);
+    await client.query(END_WITH_US).catch(() => undefined);
     const version = await readVersion(client);
     const problems = await findAccountProblems(client);
     if (problems.length > 0) {
@@ -106,6 +115,7 @@ export async function withSource<T>(
   } catch (error) {
     throw queryError(error);
   } finally {
+    signal?.removeEventListener('abort', stop);
     // Ending the connection also ends the transaction. There is nothing to commit.
     await client.end().catch(() => undefined);
   }

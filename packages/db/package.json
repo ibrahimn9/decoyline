@@ -13,6 +13,7 @@
   "dependencies": {
     "@decoyline/engine": "workspace:*",
     "@decoyline/runtime": "workspace:*",
+    "graphile-worker": "0.18.1",
     "pg": "8.23.1"
   },
   "devDependencies": {

@@ -143,6 +143,39 @@ describe("the two accounts' rights (LLD 1)", () => {
     }
   });
 
+  it('let the api ask for work only through our own functions', async () => {
+    await withClient(url, async (admin) => {
+      const { rows } = await admin.query<{ account: string; name: string }>(`
+        SELECT a.account, p.oid::regprocedure::text AS name
+        FROM pg_proc p CROSS JOIN (VALUES ('decoyline_api'), ('decoyline_worker')) AS a(account)
+        WHERE p.pronamespace IN ('public'::regnamespace, 'graphile_worker'::regnamespace)
+          AND has_schema_privilege(a.account, p.pronamespace, 'USAGE')
+          AND has_function_privilege(a.account, p.oid, 'EXECUTE')
+          AND (a.account = 'decoyline_api' OR p.pronamespace = 'public'::regnamespace)
+        ORDER BY 1, 2`);
+      expect(rows).toEqual([
+        { account: 'decoyline_api', name: 'request_source_read(uuid)' },
+        { account: 'decoyline_worker', name: 'request_source_read(uuid)' },
+      ]);
+      await admin.query('SET ROLE decoyline_api');
+      await admin.query('SELECT request_source_read(id) FROM sources');
+      await admin.query('SELECT request_source_read(id) FROM sources');
+      await admin.query('RESET ROLE');
+      const jobs = await admin.query('SELECT task_identifier FROM graphile_worker.jobs');
+      expect(jobs.rows).toEqual([{ task_identifier: 'read_source' }]);
+    });
+    for (const statement of [
+      "SELECT graphile_worker.add_job('anything')",
+      'SELECT * FROM graphile_worker.jobs',
+      'SELECT * FROM graphile_worker._private_jobs',
+    ]) {
+      expect(await asApi(statement), statement).toBe(REFUSED);
+    }
+    expect(await asApi("SELECT request_source_read('019b0000-0000-7000-8000-000000000000')")).toBe(
+      'P0002',
+    );
+  });
+
   it('let the api store a sealed password but never read a sealed secret (ADR-011)', async () => {
     expect(await asApi("UPDATE sources SET sealed_password = '\\x03'")).toBeUndefined();
     expect(await asApi('SELECT name, host FROM sources')).toBeUndefined();
