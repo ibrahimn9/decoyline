@@ -31,6 +31,8 @@ export function testedMajors(list = process.env.DECOYLINE_PG_VERSIONS): Postgres
 
 export interface PostgresOptions {
   major?: PostgresMajor;
+  /** The database the scripts run in; `postgres` when left out. */
+  database?: string;
   /** Absolute paths of scripts the server runs while it is created, in name order. */
   initScripts?: string[];
   environment?: Record<string, string>;
@@ -39,7 +41,7 @@ export interface PostgresOptions {
 }
 
 export interface TestPostgres {
-  /** Superuser address of the `postgres` database. */
+  /** Superuser address of that database. */
   adminUrl: string;
   /** Everything the server has written to its log so far. */
   logs(): Promise<string>;
@@ -54,7 +56,7 @@ export async function startPostgres(options: PostgresOptions = {}): Promise<Test
   const major = options.major ?? DEFAULT_MAJOR;
   const settings = { fsync: 'off', synchronous_commit: 'off', ...options.settings };
   const container = await new PostgreSqlContainer(IMAGES[major])
-    .withDatabase('postgres')
+    .withDatabase(options.database ?? 'postgres')
     .withUsername('postgres')
     .withPassword('postgres_test')
     .withEnvironment(options.environment ?? {})

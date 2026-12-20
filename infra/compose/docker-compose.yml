@@ -33,9 +33,12 @@ services:
     <<: *postgres
     environment:
       POSTGRES_PASSWORD: ${SOURCE_ADMIN_PASSWORD:?set in infra/compose/.env}
+      POSTGRES_DB: shop
+      SOURCE_READER_PASSWORD: ${SOURCE_READER_PASSWORD:?set in infra/compose/.env}
     command: ['postgres', '-c', 'shared_buffers=64MB', '-c', 'max_connections=30']
     ports: ['127.0.0.1:${SOURCE_PORT:-25433}:5432']
     tmpfs: ['/var/lib/postgresql:size=256m']
+    volumes: ['../../packages/testing/sample-source:/docker-entrypoint-initdb.d:ro']
     networks: [production]
     mem_limit: 512m
 

@@ -19,6 +19,8 @@ export default defineConfig({
           hookTimeout: 180_000,
           // Each file may start its own PostgreSQL; more at once would crowd a laptop.
           maxWorkers: 3,
+          // Unit tests first when both run together.
+          sequence: { groupOrder: 1 },
         },
       },
     ],
