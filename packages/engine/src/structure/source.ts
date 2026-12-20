@@ -1,5 +1,6 @@
 import pg from 'pg';
 
+import { VALUE_FORMATS } from './formats.ts';
 import { findAccountProblems } from './account.ts';
 import type { AccountProblem } from './account.ts';
 
@@ -51,9 +52,7 @@ const SESSION = `
   SET default_transaction_read_only = on;
   SET row_security = off;
   SET search_path = pg_catalog;
-  SET datestyle = 'ISO, YMD';
-  SET timezone = 'UTC';
-  SET extra_float_digits = 1;
+  ${VALUE_FORMATS};
   SET cursor_tuple_fraction = 1;
   SET statement_timeout = '10min';
   SET lock_timeout = '5s';

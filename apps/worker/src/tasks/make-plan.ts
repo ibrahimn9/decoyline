@@ -4,7 +4,7 @@ import { columnId, makePlan } from '@decoyline/engine/plan';
 import type { SliceRules } from '@decoyline/engine/plan';
 import { openRowKeys } from '@decoyline/runtime/secrets';
 
-import { describeFailure, limitsOf, withOpenSource } from '../source.ts';
+import { describeFailure, limitsOf, maskSettingsOf, withOpenSource } from '../source.ts';
 import type { SourceContext } from '../source.ts';
 
 /**
@@ -31,7 +31,7 @@ export async function makePlanOf(
     const rules = await openRules(context, sourceId, stored);
     const limits = { rows: stored.rowLimit, keys: limitsOf(source).keys };
     const plan = await withOpenSource(context, source, signal, (session, maskKey) =>
-      makePlan(session, rules, { maskKey, limits }),
+      makePlan(session, rules, { maskKey, settings: maskSettingsOf(source), limits }),
     );
     await finishPlan(pool, planId, plan);
     const { rows, problems, warnings } = plan;

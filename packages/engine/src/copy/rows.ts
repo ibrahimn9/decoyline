@@ -1,3 +1,6 @@
+import type pg from 'pg';
+
+import type { Cell } from '../mask/index.ts';
 import type { ResolvedLink, RowKey, RowReader, SliceTable } from '../slice/index.ts';
 import { joinSql, qualified, quoteIdent, sql, typeName, wholeNumber } from '../sql/index.ts';
 import type { SqlText } from '../sql/index.ts';
@@ -68,7 +71,11 @@ export function asSliceTable(table: Table): SliceTable {
 const AND = sql` AND `;
 const COMMA = sql`, `;
 
-const from = (table: Table, alias: SqlText) =>
+/** Every value as the text PostgreSQL prints. */
+const AS_TEXT = { getTypeParser: () => (text: string) => text } as unknown as pg.CustomTypesConfig;
+
+/** The rows of this table, under another name. */
+export const rowsOf = (table: Table, alias: SqlText): SqlText =>
   // Tables that inherit from this one are tables of their own; partitions are part of it.
   sql`${table.partitioned ? sql`` : sql`ONLY `}${qualified(table.schema, table.name)} AS ${alias}`;
 
@@ -112,7 +119,7 @@ export class SourceRows implements RowReader {
     const text = parts.length === 1 ? parts[0] : sql`ROW(${joinSql(parts, COMMA)})::text`;
     const { share, seed } = this.#choice;
     return this.#stream(
-      sql`SELECT ${keyOf(table, C)} FROM ${from(table, C)}
+      sql`SELECT ${keyOf(table, C)} FROM ${rowsOf(table, C)}
           WHERE (hashtextextended(${text ?? sql``} COLLATE "C", $1::bigint)
                  & 9223372036854775807) % 10000 < $2::integer`,
       [String(seed), Math.round(share * 100)],
@@ -122,7 +129,7 @@ export class SourceRows implements RowReader {
   async wholeTable(index: number, most: number): Promise<RowKey[] | null> {
     const table = this.#table(index);
     const keys = await this.#rows(
-      sql`SELECT ${keyOf(table, C)} FROM ${from(table, C)} LIMIT $1::integer`,
+      sql`SELECT ${keyOf(table, C)} FROM ${rowsOf(table, C)} LIMIT $1::integer`,
       [most + 1],
     );
     return keys.length > most ? null : keys;
@@ -162,7 +169,7 @@ export class SourceRows implements RowReader {
         ? sql`SELECT DISTINCT ${printed(direct)} FROM ${this.#these(child, C)}
               WHERE ${filled(direct)}`
         : sql`SELECT DISTINCT ${keyOf(parent, P)} FROM ${this.#these(child, C)}
-              JOIN ${from(parent, P)} ON ${this.#points(link)}${when}`,
+              JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}${when}`,
       values,
     );
   }
@@ -174,10 +181,10 @@ export class SourceRows implements RowReader {
     const when = this.#when(link, values);
     return this.#stream(
       direct
-        ? sql`SELECT ${keyOf(child, C)} FROM ${passed(parent)} JOIN ${from(child, C)}
+        ? sql`SELECT ${keyOf(child, C)} FROM ${passed(parent)} JOIN ${rowsOf(child, C)}
               ON ${same(direct, keyParts(parent))}`
         : sql`SELECT ${keyOf(child, C)} FROM ${this.#these(parent, P)}
-              JOIN ${from(child, C)} ON ${this.#points(link)}${when}`,
+              JOIN ${rowsOf(child, C)} ON ${this.#points(link)}${when}`,
       values,
     );
   }
@@ -190,10 +197,10 @@ export class SourceRows implements RowReader {
     const width = keyParts(child).length;
     const pairs = this.#stream(
       direct
-        ? sql`SELECT ${keyOf(child, C)}, ${printed(direct)} FROM ${from(child, C)}
+        ? sql`SELECT ${keyOf(child, C)}, ${printed(direct)} FROM ${rowsOf(child, C)}
               WHERE ${filled(direct)}`
-        : sql`SELECT ${keyOf(child, C)}, ${keyOf(parent, P)} FROM ${from(child, C)}
-              JOIN ${from(parent, P)} ON ${this.#points(link)}${when}`,
+        : sql`SELECT ${keyOf(child, C)}, ${keyOf(parent, P)} FROM ${rowsOf(child, C)}
+              JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}${when}`,
       values,
     );
     for await (const rows of pairs) {
@@ -219,7 +226,7 @@ export class SourceRows implements RowReader {
     const when = this.#when(link, values);
     const rows = await this.#client.query<(string | null)[]>({
       text: sql`SELECT k.n::text, ${keyOf(parent, P)} FROM ${this.#these(child, C)}
-                LEFT JOIN ${from(parent, P)} ON ${this.#points(link)}
+                LEFT JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}
                 WHERE ${filled(ownColumns(link))}${when}`,
       values,
       rowMode: 'array',
@@ -231,6 +238,63 @@ export class SourceRows implements RowReader {
       ends.set(position ?? '', found);
     }
     return [...ends.values()];
+  }
+
+  /**
+   * The rows with these keys, in the same order, with the text of each column. A row that is
+   * missing would be a fault of ours or of the source, so it stops the work (NFR-COR-03).
+   */
+  async readRows(
+    index: number,
+    keys: readonly RowKey[],
+    columns: readonly string[],
+  ): Promise<Cell[][]> {
+    const table = this.#table(index);
+    const names = columns.map((name) => sql`c.${quoteIdent(name)}`);
+    const { rows } = await this.#client.query<Cell[]>({
+      text: sql`SELECT ${joinSql(names.length > 0 ? names : [sql`1`], COMMA)}
+                FROM ${this.#these(table, C)} ORDER BY k.n`,
+      values: columnsOf(keys, keyParts(table).length),
+      rowMode: 'array',
+      types: AS_TEXT,
+    });
+    if (rows.length !== keys.length) {
+      throw new Error(`${table.schema}.${table.name}: some chosen rows were not found`);
+    }
+    return rows;
+  }
+
+  /** Values of one column in these rows, cut after `longest` characters; from arrays, each item. */
+  async sampleRows(
+    index: number,
+    keys: readonly RowKey[],
+    column: string,
+    longest: number,
+  ): Promise<string[]> {
+    const table = this.#table(index);
+    const name = sql`c.${quoteIdent(column)}`;
+    const value = columnOf(table, column).type.array ? sql`unnest(${name})` : name;
+    const rows = await this.#rows(
+      sql`SELECT left(item::text, ${wholeNumber(longest)})
+          FROM (SELECT ${value} AS item, k.n FROM ${this.#these(table, C)} ORDER BY k.n) i
+          WHERE item IS NOT NULL`,
+      columnsOf(keys, keyParts(table).length),
+    );
+    return rows.map(([text]) => text ?? '');
+  }
+
+  /** Whether a whole number in this column, or in a list of it, is below 0 or above `most`. */
+  async isOutside(index: number, column: string, most: number): Promise<boolean> {
+    const table = this.#table(index);
+    const name = sql`c.${quoteIdent(column)}`;
+    const items = columnOf(table, column).type.array
+      ? sql`SELECT unnest(${name}) AS item FROM ${rowsOf(table, C)}`
+      : sql`SELECT ${name} AS item FROM ${rowsOf(table, C)}`;
+    const [row] = await this.#rows(
+      sql`SELECT (min(item) < 0 OR max(item) > $1::bigint)::text FROM (${items}) i`,
+      [most],
+    );
+    return row?.[0] === 'true';
   }
 
   #table(index: number): Table {
@@ -247,7 +311,7 @@ export class SourceRows implements RowReader {
   #these(table: Table, alias: SqlText): SqlText {
     const parts = keyParts(table);
     const columns = parts.map(({ name }) => sql`${alias}.${name}`);
-    return sql`${passed(table)} JOIN ${from(table, alias)} ON ${same(columns, parts)}`;
+    return sql`${passed(table)} JOIN ${rowsOf(table, alias)} ON ${same(columns, parts)}`;
   }
 
   /** `c` points at `p`. */

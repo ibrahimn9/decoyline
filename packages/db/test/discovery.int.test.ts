@@ -71,6 +71,7 @@ const table = (name: string, columns: DiscoveredColumn[]): DiscoveredTable => ({
   sizeBytes: 8192,
   indexes: [],
   uniqueSets: [],
+  longValues: false,
   partitionColumns: [],
   problem: null,
   columns,

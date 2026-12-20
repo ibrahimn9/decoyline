@@ -1,9 +1,12 @@
 import { hkdfSync } from 'node:crypto';
 
+import { checkKeyRanges, tryFakes } from './checks.ts';
+import { checkRepeats, prepareMasks } from './masks.ts';
 import { count, linkName, nameOf, prepareSlice, sameTable } from './prepare.ts';
 import type { Note, PreparedSlice, SliceRules } from './prepare.ts';
 import { SourceRows } from '../copy/rows.ts';
 import { deriveKey } from '../mask/index.ts';
+import type { MaskSettings } from '../mask/index.ts';
 import { chooseRows, SliceTooLargeError } from '../slice/index.ts';
 import type { LinkMode, ResolvedLink, Slice, SliceGraph, SliceLimits } from '../slice/index.ts';
 import { readStructure } from '../structure/index.ts';
@@ -88,6 +91,8 @@ export async function chooseSlice(
 
 export interface PlanOptions {
   maskKey: Buffer;
+  /** Language of the fakes, and the country of phone numbers. */
+  settings: MaskSettings;
   limits?: Partial<SliceLimits>;
 }
 
@@ -114,6 +119,13 @@ export async function makePlan(
   if ('code' in prepared) return { ...plan, problems: [prepared] };
   const { graph, tables, problems, warnings } = prepared;
 
+  const masks = prepareMasks(prepared, structure, rules);
+  const tried = await tryFakes(session, prepared, structure, masks.tables, options);
+  problems.push(...masks.problems, ...tried.problems);
+  warnings.push(...masks.warnings, ...tried.warnings);
+  const reader = new SourceRows(session, tables, { share: rules.share, seed: 0n });
+  problems.push(...(await checkKeyRanges(reader, prepared, masks.tables)));
+
   let chosen: ChosenSlice;
   try {
     chosen = await chooseSlice(session, prepared, rules, options.maskKey, limits);
@@ -138,6 +150,13 @@ export async function makePlan(
       message: `${count(missing)} of the rows to always include aren't in ${nameOf(rules.root)}.`,
     });
   }
+  const repeats = checkRepeats(
+    tables,
+    masks.tables,
+    slice.kept.map(({ size }) => size),
+  );
+  problems.push(...repeats.problems);
+  warnings.push(...repeats.warnings);
   const planned = describeTables(graph, tables, slice);
   for (const table of planned) {
     const position = tables.findIndex((one) => sameTable(one, table));

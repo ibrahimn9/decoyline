@@ -64,6 +64,7 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
     expect(table('crm', 'addresses').uniqueSets).toEqual([['id'], ['id', 'customer_id']]);
     expect(table('sales', 'orders').partitionColumns).toEqual(['placed_on']);
     expect(table('crm', 'customers').partitionColumns).toEqual([]);
+    expect(table('crm', 'customers').longValues).toBe(false);
     const checks = structure.checks.map(({ table: name, column: on }) => `${name}.${on}`);
     expect(checks).toContain('order_lines.quantity');
     expect(checks).toContain('attachments.subject_type');

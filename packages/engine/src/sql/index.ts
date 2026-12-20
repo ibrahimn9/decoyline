@@ -57,6 +57,12 @@ export function literal(value: string): SqlText {
   return (value.includes('\\') ? ` E${quoted}` : quoted) as SqlText;
 }
 
+/**
+ * A condition as `pg_get_expr` wrote it: PostgreSQL quoted every name and value in it. It can only
+ * be run where it came from, so never in our own database.
+ */
+export const writtenByPostgres = (expression: string): SqlText => `(${expression})` as SqlText;
+
 /** sql`SELECT ${quoteIdent(column)} FROM ${qualified(schema, table)} WHERE id = $1` */
 export function sql(strings: TemplateStringsArray, ...parts: SqlText[]): SqlText {
   return strings.reduce((text, next, i) => `${text}${parts[i - 1] ?? ''}${next}`) as SqlText;

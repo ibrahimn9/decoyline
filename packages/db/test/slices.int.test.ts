@@ -57,6 +57,7 @@ function shop(change: { indexes?: string[][]; nullable?: boolean } = {}): Discov
     keyColumns: ['id'],
     indexes: [],
     uniqueSets: [],
+    longValues: false,
     partitionColumns: [],
     rowEstimate: 10,
     sizeBytes: 8192,

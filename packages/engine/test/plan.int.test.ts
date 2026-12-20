@@ -17,6 +17,7 @@ import { readStructure, withSource } from '../src/structure/index.ts';
 import type { SourceAddress, Structure, TableName } from '../src/structure/index.ts';
 
 const MASK_KEY = Buffer.alloc(32, 7);
+const FRANCE = { language: 'fr', country: 'FR' } as const;
 
 interface Change extends Partial<Omit<SliceRules, 'columns'>> {
   undecided?: string[];
@@ -32,7 +33,7 @@ async function plan(
   return withSource(address, async (session) => {
     const columns = keepAll(await readStructure(session), undecided);
     const rules = { root, share: 100, alwaysInclude: [], links: [], ...change, columns };
-    return makePlan(session, rules, { maskKey: MASK_KEY, limits });
+    return makePlan(session, rules, { maskKey: MASK_KEY, settings: FRANCE, limits });
   });
 }
 

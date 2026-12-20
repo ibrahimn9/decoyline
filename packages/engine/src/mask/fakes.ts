@@ -248,7 +248,7 @@ function fakeOf(mask: TextMask, context: FakeContext): TextFake {
       const digest = context.digest('free_text');
       return (original) =>
         notItself(original, (attempt) =>
-          neutralText(lists, digest(original.trim(), attempt), Math.min(room, original.length)),
+          neutralText(lists, digest(original.trim(), attempt), Math.min(room, lengthOf(original))),
         );
     }
     case 'identifier': {
@@ -417,20 +417,21 @@ function exampleIban(clean: string, digest: Buffer, room: number): string {
   return pick(home.length > 0 ? home : short, digest, 0);
 }
 
-/** Sentences up to about the same length, cut between two words. */
+/** As PostgreSQL counts: an emoji is one character, and two places in a JavaScript string. */
+const lengthOf = (text: string): number =>
+  /[\uD800-\uDFFF]/.test(text) ? Array.from(text).length : text.length;
+
+/** Sentences of exactly this length, so that a check on the length still holds. */
 function neutralText(lists: Lists, digest: Buffer, length: number): string {
   const all = lists.sentences;
   let at = digest.readUInt32BE(0);
   // None shares a factor with the 20 sentences, so each is used before one comes back.
   const step = pick([1, 3, 7, 9, 11], digest, 4);
   const parts: string[] = [];
-  for (let size = 0; size < length; at += step) {
+  for (let size = 0; size <= length; at += step) {
     const sentence = all[at % all.length] ?? '';
     parts.push(sentence);
     size += sentence.length + 1;
   }
-  const text = parts.join(' ');
-  if (text.length <= length) return text;
-  const end = text.lastIndexOf(' ', length);
-  return end > 0 ? text.slice(0, end) : cut(text, length);
+  return parts.join(' ').slice(0, length).replace(/ $/, '.');
 }

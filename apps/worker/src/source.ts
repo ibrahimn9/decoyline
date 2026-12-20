@@ -1,5 +1,7 @@
 import { keepFirstMaskKey } from '@decoyline/db';
 import type { Pool, ReadingFailure, SourceRow } from '@decoyline/db';
+import { LANGUAGES } from '@decoyline/engine/mask';
+import type { MaskSettings } from '@decoyline/engine/mask';
 import { SourceError, withSource } from '@decoyline/engine/structure';
 import type { SourceSession } from '@decoyline/engine/structure';
 import type { Logger } from '@decoyline/runtime';
@@ -31,6 +33,15 @@ export const limitsOf = ({ settings }: Pick<SourceRow, 'settings'>) => ({
   minutes: limit(settings.minutes, MINUTES),
   keys: Math.ceil(limit(settings.keys, KEYS)),
 });
+
+/** Language and country of the fakes. Without a country, no phone number can be dialled (BR-33). */
+export function maskSettingsOf({ settings }: Pick<SourceRow, 'settings'>): MaskSettings {
+  const { language, country } = settings;
+  return {
+    language: LANGUAGES.find((one) => one === language) ?? 'en',
+    country: typeof country === 'string' && /^[A-Z]{2}$/.test(country) ? country : null,
+  };
+}
 
 /** Opens the source's secrets and runs `work` in one read-only snapshot, for a limited time. */
 export async function withOpenSource<T>(

@@ -160,6 +160,7 @@ describe('sampling', () => {
     sizeBytes,
     indexes: [],
     uniqueSets: [],
+    longValues: false,
     partitionColumns: [],
     problem: null,
     columns: [],

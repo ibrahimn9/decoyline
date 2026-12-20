@@ -39,6 +39,8 @@ export interface Table {
   rowEstimate: number;
   /** Without indexes and long values stored apart. Partitions included. */
   sizeBytes: number;
+  /** Some values are too long for a page of 8 kB, so PostgreSQL stores them apart. */
+  longValues: boolean;
   /** Why none of its rows can be copied, if so. */
   problem: string | null;
   columns: Column[];
@@ -107,6 +109,10 @@ SELECT c.oid::integer AS id, n.nspname::text AS schema, c.relname::text AS name,
               UNION ALL
               SELECT relid FROM pg_partition_tree(c.oid) WHERE isleaf) part
        )::double precision AS "sizeBytes",
+       EXISTS (SELECT FROM pg_class part
+               WHERE (part.oid = c.oid OR part.oid IN (SELECT relid FROM pg_partition_tree(c.oid)))
+                 AND part.reltoastrelid <> 0 AND pg_relation_size(part.reltoastrelid) > 0
+       ) AS "longValues",
        CASE WHEN c.relpersistence = 'u' AND pg_is_in_recovery()
             THEN 'unlogged table: a replica has no rows of it' END AS problem,
        ARRAY(SELECT a.attname::text

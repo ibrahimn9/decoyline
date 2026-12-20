@@ -227,12 +227,13 @@ describe('fakes by kind (LLD 4 §3)', () => {
     expect(fakeOf('url')('x')).toMatch(/^https:\/\/example\.com\/[a-z0-9]{16}$/);
   });
 
-  it('replaces free text with neutral text of about the same length (BR-35)', () => {
+  it('replaces free text with neutral text of the same length (BR-35)', () => {
     for (const length of [1, 5, 30, 200, 5_000, 100_000]) {
       const fake = fakeOf('free_text')('é'.repeat(length));
-      expect(fake.length).toBeLessThanOrEqual(length);
-      expect(fake.length).toBeGreaterThan(length - 20);
+      expect(fake).toHaveLength(length);
+      expect(fake).toBe(fake.trim());
     }
+    expect(fakeOf('free_text')('🦆🦆🦆')).toHaveLength(3);
   });
 
   it('keeps text keys different, also those that differ by a space', () => {
