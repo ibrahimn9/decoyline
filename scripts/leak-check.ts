@@ -1,7 +1,7 @@
 // `pnpm leak:check`: runs what exists of Decoyline beside the canary source, then searches
 // everything it wrote (tech spec §6). Needs `pnpm build` first.
 //
-// TODO(M5): this covers reading a source, and nothing after it. There is no refresh yet, so a clean
+// TODO(M5): this covers reading a source and planning a slice. There is no refresh yet, so a clean
 // result says nothing about copies. Each milestone moves its line out of NOT_COVERED by running
 // that part here; M5 adds the full pipeline and the crashes.
 
@@ -23,11 +23,17 @@ import {
 } from '@decoyline/testing';
 import type { Finding } from '@decoyline/testing';
 
-import { connectPool, requestSourceRead } from '../packages/db/src/index.ts';
-import { sealPassword } from '../packages/runtime/src/index.ts';
+import {
+  addLink,
+  connectPool,
+  decideColumns,
+  requestPlan,
+  requestSourceRead,
+  saveSlice,
+} from '../packages/db/src/index.ts';
+import { sealPassword, sealRowKeys } from '../packages/runtime/src/index.ts';
 
 const NOT_COVERED = [
-  'plans and chosen keys (M3)',
   'masking (M4)',
   'refreshes, masters, copies, the product’s own leak check, and crashes (M5)',
   'API answers with data, and metrics (M6)',
@@ -78,8 +84,14 @@ async function waitForHealth(url: string): Promise<string> {
   throw new Error('the api did not start: run `pnpm build` first');
 }
 
-/** Adds the canary source as the API will, asks the worker to read it, and waits for the end. */
-async function readTheSource(publicKey: Buffer, password: string): Promise<string> {
+/** What the worker did, in words, with a number for everything that could have leaked. */
+interface Done {
+  reading: string;
+  plan: string;
+}
+
+/** Does what the API will do, and waits for the worker each time. */
+async function useTheWorker(publicKey: Buffer, password: string): Promise<Done> {
   const pool = connectPool(urlFor(meta.adminUrl, { user: 'decoyline_api', password }), {
     max: 1,
     onIdleError: () => undefined,
@@ -114,7 +126,12 @@ async function readTheSource(publicKey: Buffer, password: string): Promise<strin
         [id],
       );
       if (rows[0]?.error) throw new Error(`the source was not read: ${rows[0].error.code}`);
-      if (rows[0]) return await describeReading(pool);
+      if (rows[0]) {
+        return {
+          reading: await describeReading(pool),
+          plan: await planASlice(pool, publicKey, id),
+        };
+      }
       await sleep(100);
     }
     throw new Error('the worker did not read the source in 30 seconds');
@@ -139,6 +156,77 @@ async function describeReading(pool: ReturnType<typeof connectPool>): Promise<st
   return `${counts.columns} columns, all waiting for review, and ${counts.objects} definitions`;
 }
 
+/** The worst case for a plan: every column kept, and the canary customer always included. */
+async function planASlice(
+  pool: ReturnType<typeof connectPool>,
+  publicKey: Buffer,
+  sourceId: string,
+): Promise<string> {
+  const person = await withClient(meta.adminUrl, (admin) =>
+    admin.query<{ id: string }>(
+      "INSERT INTO people (email, name) VALUES ('ada@example.com', 'Ada Example') RETURNING id",
+    ),
+  );
+  const by = { sourceId, personId: person.rows[0]?.id ?? '' };
+  const { rows: columns } = await pool.query<{ id: string; type: string }>(
+    'SELECT id, type_name AS type FROM source_columns WHERE problem IS NULL AND NOT generated',
+  );
+  await decideColumns(
+    pool,
+    by,
+    columns.map(({ id, type }) => ({
+      columnId: id,
+      forType: type,
+      state: 'kept',
+      reason: 'leak:check',
+    })),
+  );
+  const { rows: tables } = await pool.query<{ id: string; name: string }>(
+    "SELECT id, table_name AS name FROM source_tables WHERE table_name IN ('customers', 'attachments')",
+  );
+  const table = (name: string) => tables.find((one) => one.name === name)?.id ?? '';
+  const root = table('customers');
+  const keys = [['873645129']];
+  await saveSlice(pool, by, {
+    rootTableId: root,
+    share: 10,
+    rowLimit: 1_000_000,
+    alwaysInclude: {
+      sealed: await sealRowKeys(publicKey, keys, { sourceId, tableId: root }),
+      count: keys.length,
+    },
+  });
+  await addLink(pool, by, {
+    childTableId: table('attachments'),
+    childColumns: ['subject_id'],
+    parentTableId: root,
+    parentColumns: ['id'],
+    onlyWhen: { column: 'subject_type', equals: 'Customer' },
+  });
+  const planId = await requestPlan(pool, sourceId);
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    const { rows } = await pool.query<{
+      error: string | null;
+      rows: number;
+      tables: number;
+      missing: boolean;
+    }>(
+      `SELECT error, (result ->> 'rows')::integer AS rows,
+              jsonb_array_length(result -> 'tables') AS tables,
+              result -> 'warnings' @> '[{"code": "always_include_missing"}]' AS missing
+       FROM plans WHERE id = $1 AND finished_at IS NOT NULL`,
+      [planId],
+    );
+    const plan = rows[0];
+    if (plan && plan.error !== null) throw new Error(`no plan was made: ${plan.error}`);
+    if (plan && plan.rows < 100) throw new Error('the plan has fewer rows than the source holds');
+    if (plan?.missing) throw new Error('the plan did not find the canary customer');
+    if (plan) return `${plan.rows} rows chosen in ${plan.tables} tables, the canary's included`;
+    await sleep(100);
+  }
+  throw new Error('the worker did not make a plan in 30 seconds');
+}
+
 function requireClean(place: string, findings: Finding[]): void {
   for (const { canary, place: where } of findings) say(`  LEAK  ${canary} in ${where}`);
   if (findings.length > 0) throw new Error(`original values found in ${place}`);
@@ -157,7 +245,7 @@ const [source, meta, secrets] = await Promise.all([
   mkdtemp(join(tmpdir(), 'decoyline-leak-check-')),
 ]);
 try {
-  say('leak:check, as far as M2 goes\n');
+  say('leak:check, as far as M3 goes\n');
 
   say('The search itself');
   const inSource = await withClient(source.adminUrl, (admin) => searchDatabase(admin));
@@ -190,7 +278,7 @@ try {
     keyFile,
   ]);
   const publicKey = requireExit('the key command', created).trim().replace('SEAL_PUBLIC_KEY=', '');
-  let reading = '';
+  let done: Done = { reading: '', plan: '' };
   const worker = await runProcess(
     'apps/worker/dist/main.js',
     {
@@ -199,10 +287,11 @@ try {
       LOG_LEVEL: 'trace',
     },
     async () => {
-      reading = await readTheSource(Buffer.from(publicKey, 'base64'), passwords.api);
+      done = await useTheWorker(Buffer.from(publicKey, 'base64'), passwords.api);
     },
   );
-  say(`  ok    the worker read the source: ${reading}`);
+  say(`  ok    the worker read the source: ${done.reading}`);
+  say(`  ok    the worker planned a slice: ${done.plan}`);
   for (const [name, text] of [
     ['log of the migration command', requireExit('the migration command', migrated)],
     ['log of the api', requireExit('the api', api)],

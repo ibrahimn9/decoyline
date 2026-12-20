@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import sodium from 'libsodium-wrappers';
 
 import { addressText, seal } from './seal.ts';
-import type { SealedAddress } from './seal.ts';
+import type { SealedAddress, SealedRowsPlace } from './seal.ts';
 
 export interface SealKeys {
   publicKey: Uint8Array;
@@ -66,6 +66,27 @@ export async function openPassword(
     throw new SecretError('the address changed after the password was typed: type it again');
   }
   return content.password;
+}
+
+export async function openRowKeys(
+  keys: SealKeys,
+  sealed: Uint8Array,
+  { sourceId, tableId }: SealedRowsPlace,
+): Promise<string[][]> {
+  const content = await open(keys, sealed);
+  const rows: unknown = content.keys;
+  const isRows =
+    Array.isArray(rows) &&
+    rows.every((row) => Array.isArray(row) && row.every((part) => typeof part === 'string'));
+  if (
+    content.is !== 'rows to always include' ||
+    content.source !== sourceId ||
+    content.table !== tableId ||
+    !isRows
+  ) {
+    throw new SecretError('these aren’t rows of this source’s root table');
+  }
+  return rows;
 }
 
 /** A source's master key, random and made here, in the worker (LLD 4 §1). */

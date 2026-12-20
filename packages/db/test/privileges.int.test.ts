@@ -50,13 +50,13 @@ const EXPECTED: Record<string, [api: string, worker: string]> = {
   link_rules: ['SIUD', 'S'],
   object_rules: ['SIUD', 'S'],
   people: ['SIU', 's'],
-  plans: ['Si', 'Su'],
+  plans: ['S', 'Su'],
   refresh_tables: ['S', 'SIU'],
   refreshes: ['Si', 'SIU'],
   rule_versions: ['SI', 'SI'],
   schema_migrations: ['', ''],
   sessions: ['SIUD', ''],
-  slice_rules: ['SIU', 'S'],
+  slice_rules: ['sIU', 'S'],
   source_columns: ['S', 'SIUD'],
   source_links: ['SID', 'SIUD'],
   source_objects: ['S', 'SIUD'],
@@ -110,7 +110,12 @@ describe("the two accounts' rights (LLD 1)", () => {
       expect(rows.map(({ account, columns }) => [account, columns.sort()])).toEqual([
         [
           'decoyline_api',
-          ['copies.password_verifier', 'sources.sealed_mask_key', 'sources.sealed_password'],
+          [
+            'copies.password_verifier',
+            'slice_rules.sealed_always_include',
+            'sources.sealed_mask_key',
+            'sources.sealed_password',
+          ],
         ],
         [
           'decoyline_worker',
@@ -154,7 +159,9 @@ describe("the two accounts' rights (LLD 1)", () => {
           AND (a.account = 'decoyline_api' OR p.pronamespace = 'public'::regnamespace)
         ORDER BY 1, 2`);
       expect(rows).toEqual([
+        { account: 'decoyline_api', name: 'request_plan(uuid)' },
         { account: 'decoyline_api', name: 'request_source_read(uuid)' },
+        { account: 'decoyline_worker', name: 'request_plan(uuid)' },
         { account: 'decoyline_worker', name: 'request_source_read(uuid)' },
       ]);
       await admin.query('SET ROLE decoyline_api');
@@ -173,6 +180,11 @@ describe("the two accounts' rights (LLD 1)", () => {
     }
     expect(await asApi("SELECT request_source_read('019b0000-0000-7000-8000-000000000000')")).toBe(
       'P0002',
+    );
+    // A source without slice rules has nothing to count.
+    expect(await asApi('SELECT request_plan(id) FROM sources')).toBe('P0002');
+    expect(await asApi("INSERT INTO plans (source_id, state) SELECT id, 'done' FROM sources")).toBe(
+      REFUSED,
     );
   });
 

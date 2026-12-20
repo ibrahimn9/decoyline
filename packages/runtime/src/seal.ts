@@ -28,6 +28,20 @@ export async function seal(publicKey: Uint8Array, content: object): Promise<Buff
   return Buffer.from(sodium.crypto_box_seal(JSON.stringify(content), publicKey));
 }
 
+/** Whose rows these are. Part of what is sealed, so they can't be moved to another table. */
+export interface SealedRowsPlace {
+  sourceId: string;
+  tableId: string;
+}
+
+/** Seals the keys of rows a slice always includes: they can be personal (FR-SLC-02). */
+export const sealRowKeys = (
+  publicKey: Uint8Array,
+  keys: readonly (readonly string[])[],
+  { sourceId, tableId }: SealedRowsPlace,
+): Promise<Buffer> =>
+  seal(publicKey, { is: 'rows to always include', source: sourceId, table: tableId, keys });
+
 /**
  * Seals a source's password together with its address. Whoever can write to our database, or takes
  * over the API, can't point the same password at another server (ADR-018).

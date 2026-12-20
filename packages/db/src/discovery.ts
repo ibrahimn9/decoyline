@@ -226,7 +226,7 @@ const SAME_LINK = sql`s.source_id = $1 AND s.declared
 async function saveLinks(
   client: pg.ClientBase,
   sourceId: string,
-  { links }: Discovery,
+  { links, tables }: Discovery,
 ): Promise<void> {
   const values = [sourceId, JSON.stringify(links)];
   await client.query(
@@ -247,6 +247,28 @@ async function saveLinks(
     SELECT $1, child_id, parent_id, child_columns, parent_columns, true, nullable, indexed FROM f
     WHERE NOT EXISTS (SELECT FROM source_links s WHERE ${SAME_LINK})`,
     values,
+  );
+  // Those a reviewer added: what is true of their columns can change too.
+  await client.query(
+    `UPDATE source_links l
+     SET nullable = EXISTS (SELECT FROM source_columns c
+                            WHERE c.table_id = l.child_table_id AND c.gone_at IS NULL
+                              AND c.column_name = ANY (l.child_columns) AND c.nullable),
+         indexed = EXISTS (
+           SELECT FROM jsonb_to_recordset($2) AS i (schema text, name text, columns jsonb)
+           JOIN source_tables t ON t.schema_name = i.schema AND t.table_name = i.name
+           WHERE t.id = l.child_table_id AND ARRAY(
+             SELECT name FROM jsonb_array_elements_text(i.columns) WITH ORDINALITY AS c (name, n)
+             WHERE n <= cardinality(l.child_columns)) @> l.child_columns)
+     WHERE l.source_id = $1 AND NOT l.declared`,
+    [
+      sourceId,
+      JSON.stringify(
+        tables.flatMap(({ schema, name, indexes }) =>
+          indexes.map((columns) => ({ schema, name, columns })),
+        ),
+      ),
+    ],
   );
 }
 

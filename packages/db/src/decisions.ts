@@ -8,9 +8,15 @@ export type DecisionErrorCode =
   | 'mask_kind_required'
   | 'cannot_be_copied'
   | 'changed'
-  | 'nothing_to_undo';
+  | 'nothing_to_undo'
+  | 'out_of_range'
+  | 'no_primary_key'
+  | 'columns_dont_match'
+  | 'already_there'
+  | 'not_added_by_hand'
+  | 'link_cannot_be_cut';
 
-/** Names the columns by id, so that the caller can show them. Nothing was saved. */
+/** Names what it is about by id, so that the caller can show it. Nothing was saved. */
 export class DecisionError extends Error {
   override readonly name = 'DecisionError';
   readonly code: DecisionErrorCode;

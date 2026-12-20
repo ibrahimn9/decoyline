@@ -11,13 +11,15 @@ export interface SourceRow {
   tlsAuthority: string | null;
   sealedPassword: Buffer;
   sealedMaskKey: Buffer | null;
+  /** Limits a person chose. What is missing has a default. */
+  settings: Record<string, unknown>;
 }
 
 export async function findSource(pool: pg.Pool, sourceId: string): Promise<SourceRow | undefined> {
   const { rows } = await pool.query<SourceRow>(
     `SELECT id, host, port, database, username, tls_mode AS "tlsMode",
             tls_authority AS "tlsAuthority",
-            sealed_password AS "sealedPassword", sealed_mask_key AS "sealedMaskKey"
+            sealed_password AS "sealedPassword", sealed_mask_key AS "sealedMaskKey", settings
      FROM sources WHERE id = $1`,
     [sourceId],
   );
