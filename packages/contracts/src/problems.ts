@@ -12,6 +12,7 @@ export const PROBLEMS = {
   no_checked_refresh: [409, 'There is no checked refresh yet'],
   copy_limit_reached: [409, 'You have as many copies as allowed'],
   name_in_use: [409, 'This name is in use'],
+  in_progress: [409, 'The first request with this key is still running'],
   source_can_write: [422, 'This account can change production'],
   unsupported_version: [422, 'This version of PostgreSQL isn’t supported'],
   reason_required: [422, 'Say why'],

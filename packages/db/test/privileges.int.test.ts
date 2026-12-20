@@ -46,6 +46,7 @@ const EXPECTED: Record<string, [api: string, worker: string]> = {
   column_rules: ['SIU', 'SiU'],
   copies: ['s', 'SU'],
   history: ['SI', 'I'],
+  idempotency_keys: ['SIUD', 'SD'],
   invitations: ['SIUD', ''],
   link_rules: ['SIUD', 'S'],
   object_rules: ['SIUD', 'S'],

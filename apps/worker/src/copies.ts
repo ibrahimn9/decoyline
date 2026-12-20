@@ -1,6 +1,7 @@
 import {
   copyFates,
   endCopies,
+  forgetOldKeys,
   giveUpRefreshes,
   markDeleted,
   mastersInUse,
@@ -41,6 +42,7 @@ export async function tidyUp(
   await giveUpRefreshes(pool, MOST_SILENCE_SECONDS);
   await retireMasters(pool, MASTERS_KEPT);
   await endCopies(pool);
+  await forgetOldKeys(pool);
   const unknown = (name: string, what: string) => {
     if (reported.has(name)) return;
     reported.add(name);

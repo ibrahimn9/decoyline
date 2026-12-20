@@ -124,3 +124,7 @@ export type {
 } from './structure-api.ts';
 export { findCheck, findRefresh, listRefreshes } from './refreshes-api.ts';
 export type { CheckRow, RefreshListed, RefreshTableRow } from './refreshes-api.ts';
+export { claimKey, forgetOldKeys, keepAnswer, releaseKey } from './idempotency.ts';
+export type { KeyClaim } from './idempotency.ts';
+export { findCopy, listCopies } from './copies-api.ts';
+export type { CopyRow, CopyViewer } from './copies-api.ts';

@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import { PROBLEMS, problemType } from '@decoyline/contracts';
 import type { Problem, ProblemCode } from '@decoyline/contracts';
-import { findSessionCaller, findTokenCaller, sourceOf } from '@decoyline/db';
+import {
+  claimKey,
+  findSessionCaller,
+  findTokenCaller,
+  keepAnswer,
+  releaseKey,
+  sourceOf,
+} from '@decoyline/db';
 import type { Caller, SourceRole } from '@decoyline/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -45,9 +53,31 @@ async function answer(
   void reply.header('x-request-id', requestId).header('cache-control', 'no-store');
   try {
     const context = await admit(one, deps, request, reply, requestId);
-    const result = await one.run(context);
-    if (one.status === 204) await reply.code(204).send();
-    else await reply.code(one.status).send(result);
+    const key = keyOf(one, request, context.caller);
+    if (key === null) {
+      await send(reply, one.status, await one.run(context));
+      return;
+    }
+    const earlier = await claim(deps, key);
+    if (earlier !== null) {
+      void reply.header('idempotent-replayed', 'true');
+      await send(reply, earlier.status, earlier.answer);
+      return;
+    }
+    let result: unknown;
+    try {
+      result = await one.run(context);
+    } catch (error) {
+      await releaseKey(deps.pool, key.caller, key.key);
+      throw error;
+    }
+    // The work is done: an answer that wasn't kept is no reason to hide it.
+    await keepAnswer(deps.pool, key.caller, key.key, one.status, withoutSecrets(result)).catch(
+      (error: unknown) => {
+        deps.logger.error({ err: error, request_id: requestId }, 'could not keep an answer');
+      },
+    );
+    await send(reply, one.status, result);
   } catch (error) {
     const problem = toProblem(error, requestId);
     if (problem.code === 'internal') {
@@ -70,6 +100,79 @@ async function answer(
       'request',
     );
   }
+}
+
+async function send(reply: FastifyReply, status: number, result: unknown): Promise<void> {
+  if (status === 204) await reply.code(204).send();
+  else await reply.code(status).send(result);
+}
+
+interface Key {
+  caller: string;
+  key: string;
+  route: string;
+}
+
+/** Safe retries (LLD 6 §1): a POST of somebody known, with the header. */
+function keyOf(one: Endpoint, request: FastifyRequest, caller: Caller | null): Key | null {
+  const header = request.headers['idempotency-key'];
+  if (one.method !== 'POST' || caller === null || header === undefined) return null;
+  if (typeof header !== 'string' || !/^[\x21-\x7e]{1,200}$/.test(header)) {
+    throw new ProblemError(
+      'invalid_request',
+      'An Idempotency-Key is 1 to 200 visible ASCII characters.',
+      ['Idempotency-Key'],
+    );
+  }
+  return {
+    caller: caller.kind === 'person' ? caller.personId : caller.tokenId,
+    key: header,
+    route: `${one.method} ${request.url.split('?')[0] ?? ''}`,
+  };
+}
+
+/** A minute and a little more: as long as the longest `?wait`. */
+const LONGEST_WAIT_MS = 65_000;
+
+/** Null: this request may go on. Otherwise the first answer, again. */
+async function claim(
+  { pool }: Deps,
+  key: Key,
+): Promise<{ status: number; answer: unknown } | null> {
+  const until = performance.now() + LONGEST_WAIT_MS;
+  for (;;) {
+    const found = await claimKey(pool, key.caller, key.key, key.route);
+    switch (found.kind) {
+      case 'go':
+        return null;
+      case 'replay':
+        return found;
+      case 'other_request':
+        throw new ProblemError(
+          'invalid_request',
+          'This Idempotency-Key was used for another request. Use a new one.',
+          ['Idempotency-Key'],
+        );
+      case 'busy':
+        if (performance.now() > until) {
+          throw new ProblemError('in_progress', 'Try again in a minute.', ['Idempotency-Key']);
+        }
+        await sleep(250);
+    }
+  }
+}
+
+/** Shown once, never kept: passwords, new tokens and invitation links (ADR-026). */
+const SECRET_FIELDS = new Set(['password', 'token', 'link']);
+
+export function withoutSecrets(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSecrets);
+  if (value === null || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([name]) => !SECRET_FIELDS.has(name))
+      .map(([name, inner]) => [name, withoutSecrets(inner)]),
+  );
 }
 
 /** Who calls, whether they may, and about which source. Throws the problem if not. */

@@ -54,6 +54,13 @@ const EXPECTED = [
   'POST /v1/refreshes/:id/cancel reviewer by refresh',
   'GET /v1/refreshes/:id/check developer+token by refresh',
   'POST /v1/refreshes/:id/withdraw reviewer by refresh',
+  'GET /v1/sources/:id/copies developer+token by source',
+  'POST /v1/sources/:id/copies developer+token by source',
+  'GET /v1/copies/:id developer+token by copy',
+  'POST /v1/copies/:id/password developer+token by copy',
+  'POST /v1/copies/:id/reset developer+token by copy',
+  'PATCH /v1/copies/:id developer+token by copy',
+  'DELETE /v1/copies/:id developer+token by copy',
 ];
 
 const describeOne = (one: Endpoint) =>
@@ -126,6 +133,19 @@ describe('who may call each endpoint (LLD 6 §2, NFR-SEC-04)', () => {
       }),
     ]);
     return id;
+  };
+
+  const copyOfToken = async (sourceId: string, secret: string): Promise<string> => {
+    const refreshId = await at.addReleasedRefresh(sourceId);
+    const [row] = await at.admin<{ id: string }>(
+      `WITH part AS (SELECT substr(md5(random()::text), 1, 12) AS p)
+       INSERT INTO copies (source_id, refresh_id, token_id, name, database_name, login_name, state,
+                           expires_at)
+       SELECT $1, $2, k.id, 'ci ' || p, 'dl_c_' || p, 'dl_u_' || p, 'ready', now() + interval '1 day'
+       FROM part, api_tokens k WHERE k.token_hash = $3 RETURNING id`,
+      [sourceId, refreshId, hashOf(secret)],
+    );
+    return row?.id ?? '';
   };
 
   /** One thing of each kind that a path can name, all on this source. */
@@ -340,7 +360,9 @@ describe('who may call each endpoint (LLD 6 §2, NFR-SEC-04)', () => {
         callers.push(await tokenFor(sourceA, one.access));
       }
       for (const as of callers) {
-        const answer = await call(one, ids, as);
+        // A token owns only the copies it made.
+        const own = as.startsWith('dl_') ? { ...ids, copy: await copyOfToken(sourceA, as) } : ids;
+        const answer = await call(one, own, as);
         expect([named(one), answer.status]).not.toEqual([named(one), 401]);
         expect([named(one), [403, 404].includes(answer.status)]).toEqual([named(one), false]);
         expect([named(one), answer.status < 500]).toEqual([named(one), true]);
