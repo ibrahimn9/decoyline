@@ -88,6 +88,7 @@ class FakeReader implements RowReader {
     return Promise.resolve(children.flatMap((child) => (ends[row(child)] ?? []).map(key)));
   }
   childrenOf(one: ResolvedLink, parents: readonly RowKey[]) {
+    if (!one.indexed) this.asked.push(`search of ${one.child} for ${one.parent}`);
     const wanted = new Set(parents.map(row));
     const ends = this.#ends(one);
     const rows = ends.flatMap((to, child) =>
@@ -121,7 +122,7 @@ const rowsOf = ({ kept }: Slice) =>
       .sort((a, b) => a - b),
   );
 
-async function walk(world: World, roots: number[], batch = 3, limits = LIMITS) {
+async function walk(world: World, roots: number[], batch = 3, limits = LIMITS, fewParents = 2) {
   const graph = graphOf(world);
   const reader = new FakeReader(world, roots);
   const slice = await chooseRows(graph, reader, {
@@ -129,6 +130,7 @@ async function walk(world: World, roots: number[], batch = 3, limits = LIMITS) {
     alwaysInclude: [],
     hashSeed: 7,
     batch,
+    fewParents,
   });
   return { graph, slice, rows: rowsOf(slice), asked: reader.asked };
 }
@@ -303,9 +305,10 @@ describe('choosing rows', () => {
         link(1, 0, [0, 0, 1], scan),
       ],
     };
-    const { rows, asked } = await walk(chain, [0], 1);
+    const { rows, asked } = await walk(chain, [0], 1, LIMITS, 1);
     expect(rows).toEqual([[0], [0, 1], [0, 1], [0, 1]]);
-    expect(asked).toEqual(['scan of 1 for 0', 'scan of 2 for 1', 'scan of 3 for 2']);
+    // One owned customer is few enough to pass; two of each are too many here.
+    expect(asked).toEqual(['search of 1 for 0', 'scan of 2 for 1', 'scan of 3 for 2']);
   });
 
   it('scans again when a table without an index points to itself', async () => {

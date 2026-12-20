@@ -66,14 +66,17 @@ export class SliceTooLargeError extends Error {
 
 /** Keys in one question to the source (ADR-004). */
 const BATCH = 10_000;
+/** A scan for at most this many parents passes them all to the source at once. */
+const FEW_PARENTS = 100_000;
 
 export interface WalkOptions {
   limits: SliceLimits;
   /** Rows of the root table that are always included (FR-SLC-02). */
   alwaysInclude: readonly RowKey[];
   hashSeed: number;
-  /** Tests make it small. */
+  /** Tests make these two small. */
   batch?: number;
+  fewParents?: number;
 }
 
 /**
@@ -196,9 +199,18 @@ class Walk {
     const parents = this.#parentOf(link);
     // A parent added during the scan may have passed unnoticed: the next scan is for those.
     const seen = parents.ownedSize;
-    for await (const pairs of this.#reader.allPairs(link)) {
-      const children = pairs.filter(([, parent]) => parents.owns(parent)).map(([child]) => child);
-      this.#add(link.child, children, true, next);
+    const done = this.#childrenDone[next] ?? 0;
+    if (seen - done <= (this.#options.fewParents ?? FEW_PARENTS)) {
+      // PostgreSQL still reads the whole table, but sends only the rows we want.
+      const wanted = parents.sliceOwned(done, seen);
+      for await (const children of this.#reader.childrenOf(link, wanted)) {
+        this.#add(link.child, children, true, next);
+      }
+    } else {
+      for await (const pairs of this.#reader.allPairs(link)) {
+        const children = pairs.filter(([, parent]) => parents.owns(parent)).map(([child]) => child);
+        this.#add(link.child, children, true, next);
+      }
     }
     this.#childrenDone[next] = seen;
     return true;

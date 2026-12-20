@@ -243,6 +243,7 @@ describe.each(testedMajors())('random databases on PostgreSQL %i', (major) => {
                   alwaysInclude: [],
                   hashSeed: 7,
                   batch: turn ? 100 : batch,
+                  fewParents: turn ? 100 : 0,
                 });
                 return [ready, slice];
               };
