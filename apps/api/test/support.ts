@@ -1,3 +1,5 @@
+import { randomBytes } from 'node:crypto';
+
 import { connectPool, migrate } from '@decoyline/db';
 import type { Pool } from '@decoyline/db';
 import { createLogger } from '@decoyline/runtime';
@@ -9,6 +11,7 @@ import argon2 from 'argon2';
 import { createApi } from '../src/app.ts';
 import type { Deps } from '../src/http/endpoint.ts';
 import { createLimits } from '../src/http/limits.ts';
+import { hashOf } from '../src/http/secrets.ts';
 import { readApiSettings } from '../src/settings.ts';
 
 const PASSWORDS = { api: 'api_test', worker: 'worker_test' };
@@ -145,6 +148,21 @@ export class ApiHarness {
       [sourceId, refreshId, ownerId, state],
     );
     return row?.id ?? '';
+  }
+
+  /** A token that works, as its secret. */
+  async addToken(
+    sourceId: string,
+    role: 'developer' | 'reviewer',
+    createdBy: string,
+  ): Promise<string> {
+    const secret = `dl_${randomBytes(32).toString('base64url')}`;
+    await this.admin(
+      `INSERT INTO api_tokens (source_id, created_by, name, role, prefix, token_hash, expires_at)
+       VALUES ($1, $2, 'test', $3, left($4, 7), $5, now() + interval '1 day')`,
+      [sourceId, createdBy, role, secret, hashOf(secret)],
+    );
+    return secret;
   }
 
   async send(

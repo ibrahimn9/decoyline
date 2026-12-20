@@ -37,6 +37,8 @@ export interface Context<P, Q, B> {
   requestId: string;
   ip: string;
   setCookie: (value: string, maxAgeSeconds: number) => void;
+  /** Asks the browser to keep the answer as a file with this name. */
+  download: (filename: string) => void;
 }
 
 interface Spec<P, Q, B, A> {

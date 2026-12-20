@@ -94,6 +94,11 @@ async function admit(
     setCookie: (value, maxAge) => {
       void reply.header('set-cookie', cookie(deps, value, maxAge));
     },
+    download: (filename) => {
+      // Ours only: letters, digits, dots and dashes, so the header needs no quoting rules.
+      if (!/^[\w.-]+$/.test(filename)) throw new Error('a file name of ours has odd characters');
+      void reply.header('content-disposition', `attachment; filename="${filename}"`);
+    },
   };
   if (one.access === 'public') return context;
   if (!caller) throw new ProblemError('not_signed_in', 'Sign in, or send a token.');

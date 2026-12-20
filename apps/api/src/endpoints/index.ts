@@ -4,6 +4,7 @@ import { endpoint } from '../http/endpoint.ts';
 import type { Endpoint } from '../http/endpoint.ts';
 import { columnEndpoints } from './columns.ts';
 import { peopleEndpoints } from './people.ts';
+import { refreshEndpoints } from './refreshes.ts';
 import { sessionEndpoints } from './session.ts';
 import { sliceEndpoints } from './slices.ts';
 import { sourceEndpoints } from './sources.ts';
@@ -25,4 +26,5 @@ export const ENDPOINTS: readonly Endpoint[] = [
   ...sourceEndpoints,
   ...columnEndpoints,
   ...sliceEndpoints,
+  ...refreshEndpoints,
 ];

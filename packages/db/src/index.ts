@@ -122,3 +122,5 @@ export type {
   StoredColumnRule,
   TableRow,
 } from './structure-api.ts';
+export { findCheck, findRefresh, listRefreshes } from './refreshes-api.ts';
+export type { CheckRow, RefreshListed, RefreshTableRow } from './refreshes-api.ts';

@@ -35,20 +35,24 @@ const HISTORY = `INSERT INTO history (source_id, person_id, action, subject, det
   SELECT id, $2, $3, name, $4 FROM sources WHERE id = $1`;
 
 /**
- * Freezes the rules and asks the worker for a refresh (FR-REF-01). Without a person, it is the
- * schedule's. Whether this person may is checked by the caller.
+ * Freezes the rules and asks the worker for a refresh (FR-REF-01). Without a person or a token, it
+ * is the schedule's. Whether this caller may is checked by the caller.
  */
 export async function requestRefresh(
   pool: pg.Pool,
-  { sourceId, personId }: { sourceId: string; personId: string | null },
+  {
+    sourceId,
+    personId,
+    tokenId = null,
+  }: { sourceId: string; personId: string | null; tokenId?: string | null },
 ): Promise<string> {
   return inTransaction(pool, async (client) => {
     let id: string;
     try {
-      const { rows } = await client.query<{ id: string }>('SELECT request_refresh($1, $2) AS id', [
-        sourceId,
-        personId,
-      ]);
+      const { rows } = await client.query<{ id: string }>(
+        'SELECT request_refresh($1, $2, $3) AS id',
+        [sourceId, personId, tokenId],
+      );
       id = rows[0]?.id ?? '';
     } catch (error) {
       if (!(error instanceof pg.DatabaseError)) throw error;
@@ -60,12 +64,11 @@ export async function requestRefresh(
       }
       throw error;
     }
-    await client.query(HISTORY, [
-      sourceId,
-      personId,
-      'refresh.requested',
-      JSON.stringify({ refresh_id: id }),
-    ]);
+    await client.query(
+      `INSERT INTO history (source_id, person_id, token_id, action, subject, details)
+       SELECT id, $2, $3, 'refresh.requested', name, $4 FROM sources WHERE id = $1`,
+      [sourceId, personId, tokenId, JSON.stringify({ refresh_id: id })],
+    );
     return id;
   });
 }

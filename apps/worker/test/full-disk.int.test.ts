@@ -151,7 +151,11 @@ describe('a refresh that needs more than the disk has (NFR-REL-03)', () => {
     }
     const stopped = await stateOf(id);
     expect(stopped?.state).toBe('failed');
-    expect(stopped?.error).toMatch(/^Stopped before the disk of the copies server was full\./);
+    // It failed once in a full parallel run with a general error: the log says why, if again.
+    const troubles = at.log.filter((line) => /"level":(40|50)/.test(line)).join('\n');
+    expect(stopped?.error, troubles).toMatch(
+      /^Stopped before the disk of the copies server was full\./,
+    );
 
     // The same session goes on: the server never stopped.
     expect(await contents()).toEqual(before);

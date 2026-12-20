@@ -25,6 +25,7 @@ const ALL = [
   '0011_disable_people.sql',
   '0012_sources.sql',
   '0013_rules_state.sql',
+  '0014_refresh_tokens.sql',
 ];
 
 let server: MetaServer;
@@ -77,7 +78,7 @@ describe('migrate (tech spec §3)', () => {
     await expect(run(edited)).rejects.toThrow('0001_schema.sql was edited after it ran');
 
     const older = await changedMigrations((path) => rm(join(path, ALL.at(-1) ?? '')));
-    await expect(run(older)).rejects.toThrow(/has 0013_rules_state\.sql, but this version/);
+    await expect(run(older)).rejects.toThrow(/has 0014_refresh_tokens\.sql, but this version/);
   });
 
   it('keeps nothing of a failed migration', async () => {

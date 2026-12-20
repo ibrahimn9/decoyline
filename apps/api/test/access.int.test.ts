@@ -48,6 +48,12 @@ const EXPECTED = [
   'DELETE /v1/links/:id reviewer by link',
   'POST /v1/sources/:id/plans reviewer by source',
   'GET /v1/plans/:id reviewer by plan',
+  'POST /v1/sources/:id/refreshes reviewer+token by source',
+  'GET /v1/sources/:id/refreshes developer+token by source',
+  'GET /v1/refreshes/:id developer+token by refresh',
+  'POST /v1/refreshes/:id/cancel reviewer by refresh',
+  'GET /v1/refreshes/:id/check developer+token by refresh',
+  'POST /v1/refreshes/:id/withdraw reviewer by refresh',
 ];
 
 const describeOne = (one: Endpoint) =>
@@ -100,6 +106,28 @@ describe('who may call each endpoint (LLD 6 §2, NFR-SEC-04)', () => {
     return secret;
   };
 
+  const refreshWithCheck = async (sourceId: string): Promise<string> => {
+    const id = await at.addReleasedRefresh(sourceId);
+    await at.admin(`INSERT INTO checks (refresh_id, passed, report) VALUES ($1, true, $2)`, [
+      id,
+      JSON.stringify({
+        passed: true,
+        findings: [],
+        columns: { masked: 0, kept: 0, leftOut: 0, computed: 0 },
+        rows: 0,
+        values: 0,
+        originals: { fingerprints: 0, searched: 0, short: 0, common: 0 },
+        allowed: [],
+        notes: [],
+        jsonLosses: [],
+        emptiedLinks: [],
+        leftOut: [],
+        limits: 'Invented.',
+      }),
+    ]);
+    return id;
+  };
+
   /** One thing of each kind that a path can name, all on this source. */
   const objectsOf = async (sourceId: string): Promise<Record<Scope, string>> => {
     const one = async (text: string, values: unknown[]) =>
@@ -136,7 +164,7 @@ describe('who may call each endpoint (LLD 6 §2, NFR-SEC-04)', () => {
       plan: await one(`INSERT INTO plans (source_id, state) VALUES ($1, 'done') RETURNING id`, [
         sourceId,
       ]),
-      refresh: await at.addReleasedRefresh(sourceId),
+      refresh: await refreshWithCheck(sourceId),
       copy: await at.addCopy(sourceId, people.developerA),
       token: await one(
         `INSERT INTO api_tokens (source_id, created_by, name, role, prefix, token_hash, expires_at)
