@@ -2,7 +2,7 @@ import { startPostgres, testedMajors, urlFor, withClient } from '@decoyline/test
 import type { TestPostgres } from '@decoyline/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { addKeys, copyMasked } from './mask-support.ts';
+import { addKeys, copyMasked, targetFor } from './mask-support.ts';
 import type { MaskedCopy } from './mask-support.ts';
 import { keepAll } from './slice-support.ts';
 import { addressOf } from './support.ts';
@@ -14,6 +14,7 @@ const ODD = 'tab\there, back\\slash \\N, new\nline, return\r, "quote", 🦆 é, 
 
 describe.each(testedMajors())('copying one table on PostgreSQL %i (LLD 4 §6)', (major) => {
   let server: TestPostgres;
+  let target: string;
   let copies = 0;
 
   beforeAll(async () => {
@@ -58,6 +59,7 @@ describe.each(testedMajors())('copying one table on PostgreSQL %i (LLD 4 §6)', 
         [ODD],
       );
     });
+    target = await targetFor(server.adminUrl);
   });
   afterAll(async () => {
     await server.stop();
@@ -69,7 +71,7 @@ describe.each(testedMajors())('copying one table on PostgreSQL %i (LLD 4 §6)', 
     const schema = `copy_${copies}`;
     const address = addressOf(urlFor(server.adminUrl, { user: 'reader', password: 'x' }));
     return withSource(address, (session) =>
-      withClient(server.adminUrl, async (admin) => {
+      withClient(target, async (admin) => {
         // The copies server may be set up in another way than the source.
         await admin.query(`SET datestyle = 'SQL, DMY'; SET intervalstyle = 'iso_8601'`);
         const copy = await copyMasked(session, admin, {
@@ -101,11 +103,7 @@ describe.each(testedMajors())('copying one table on PostgreSQL %i (LLD 4 §6)', 
     );
   }
   const rows = async (text: string, values: unknown[] = []) =>
-    (
-      await withClient(server.adminUrl, (admin) =>
-        admin.query<Record<string, unknown>>(text, values),
-      )
-    ).rows;
+    (await withClient(target, (admin) => admin.query<Record<string, unknown>>(text, values))).rows;
   const place = ([schema, { prepared }]: [string, MaskedCopy], name: string) =>
     `${schema}.t${prepared.tables.findIndex((table) => table.name === name)}`;
 

@@ -1,3 +1,4 @@
+import { withClient } from '@decoyline/testing';
 import type pg from 'pg';
 
 import { SourceRows } from '../src/copy/rows.ts';
@@ -19,7 +20,7 @@ import type { Slice } from '../src/slice/index.ts';
 import { joinSql, qualified, quoteIdent, sql } from '../src/sql/index.ts';
 import type { SqlText } from '../src/sql/index.ts';
 import { readStructure } from '../src/structure/index.ts';
-import type { SourceSession, Structure } from '../src/structure/index.ts';
+import type { Link, SourceSession, Structure } from '../src/structure/index.ts';
 
 export const MASK_KEY = Buffer.alloc(32, 7);
 export const FRANCE: MaskSettings = { language: 'fr', country: 'FR' };
@@ -30,8 +31,14 @@ export const FRANCE: MaskSettings = { language: 'fr', country: 'FR' };
  * columns in `kept`, as `table.column`.
  */
 export function maskEverything(
-  { tables, links }: Pick<Discovery, 'tables' | 'links'>,
-  kept: readonly string[] = ['attachments.subject_type'],
+  {
+    tables,
+    links,
+  }: {
+    tables: Discovery['tables'];
+    links: readonly Pick<Link, 'child' | 'parent' | 'childColumns' | 'parentColumns'>[];
+  },
+  kept: readonly string[] = ['attachments.subject_type', 'countries.code'],
 ) {
   const groups = groupColumns(
     links.flatMap(({ child, parent, childColumns, parentColumns }) =>
@@ -101,31 +108,39 @@ export interface MaskedCopy {
 export interface CopyOptions {
   rules: Omit<SliceRules, 'columns'>;
   decide?: (found: Discovery) => Map<string, ColumnRule>;
-  /** The schema that receives the copy, in the database of `admin`. */
+  /** A new schema for the copy, in the database of `target`. */
   schema: string;
   maskKey?: Buffer;
   settings?: MaskSettings;
 }
 
 /**
- * Slices, masks and writes a source into another schema, with the checks of its tables. Only for
- * throwaway test servers: the real refresh builds a database of its own (M5).
+ * A second database with the types and tables of a test source, so that copies are never written
+ * to the source itself. Nobody may be connected to the source.
+ */
+export async function targetFor(adminUrl: string): Promise<string> {
+  const url = new URL(adminUrl);
+  const name = url.pathname.slice(1);
+  url.pathname = '/template1';
+  await withClient(url.href, (admin) =>
+    admin.query(sql`CREATE DATABASE copies TEMPLATE ${quoteIdent(name)}`),
+  );
+  url.pathname = '/copies';
+  return url.href;
+}
+
+/**
+ * Slices, masks and writes a source into a new schema of a target made by `targetFor`, with the
+ * checks of its tables. The real refresh builds a database from the structure alone (M5).
  */
 export async function copyMasked(
   session: SourceSession,
-  admin: pg.Client,
+  target: pg.Client,
   { rules, decide = maskEverything, schema, maskKey = MASK_KEY, settings = FRANCE }: CopyOptions,
 ): Promise<MaskedCopy> {
-  // Earlier copies in the same database aren't part of the source.
-  const own = (place: { schema: string }) => !place.schema.startsWith('copy_');
-  const withoutCopies = <T extends Pick<Structure, 'tables' | 'links'>>(all: T): T => ({
-    ...all,
-    tables: all.tables.filter(own),
-    links: all.links.filter(({ child }) => own(child)),
-  });
   const found = await discover(session, { fingerprintKey: maskKey, today: '2026-12-20' });
-  const all = { ...rules, columns: decide(withoutCopies(found)) };
-  const structure = withoutCopies(await readStructure(session));
+  const all = { ...rules, columns: decide(found) };
+  const structure = await readStructure(session);
   const prepared = prepareSlice(structure, all);
   if ('code' in prepared) throw new Error(prepared.message);
   const masks = prepareMasks(prepared, structure, all);
@@ -133,8 +148,8 @@ export async function copyMasked(
   if (problems.length > 0) throw new Error(problems.map(({ message }) => message).join('\n'));
   const { slice } = await chooseSlice(session, prepared, all, maskKey, DEFAULT_LIMITS);
 
-  await admin.query(sql`CREATE SCHEMA ${quoteIdent(schema)}`);
-  await prepareTarget(admin);
+  await target.query(sql`CREATE SCHEMA ${quoteIdent(schema)}`);
+  await prepareTarget(target);
   const reader = new SourceRows(session, prepared.tables, { share: rules.share, seed: 0n });
   const copied: CopiedTable[] = [];
   const places: SqlText[] = [];
@@ -144,7 +159,7 @@ export async function copyMasked(
     if (!origin || !kept) continue;
     const into = qualified(schema, `t${index}`);
     places.push(into);
-    await admin.query(
+    await target.query(
       sql`CREATE TABLE ${into} (LIKE ${qualified(origin.schema, origin.name)}
             INCLUDING CONSTRAINTS)`,
     );
@@ -153,12 +168,12 @@ export async function copyMasked(
       ({ name }) => table.columns.find((column) => column.name === name)?.nullable !== false,
     );
     for (const { name } of empty) {
-      await admin.query(sql`ALTER TABLE ${into} ALTER COLUMN ${quoteIdent(name)} DROP NOT NULL`);
+      await target.query(sql`ALTER TABLE ${into} ALTER COLUMN ${quoteIdent(name)} DROP NOT NULL`);
     }
     copied.push(
       await copyTable(
         reader,
-        admin,
+        target,
         { index, table, kept, longValues: origin.longValues, into },
         { maskKey, settings },
       ),

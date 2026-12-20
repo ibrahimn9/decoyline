@@ -2,7 +2,7 @@ import { searchDatabase, startSampleSource, testedMajors, withClient } from '@de
 import type { Finding, SampleSource } from '@decoyline/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { addKeys, copyMasked, maskEverything } from './mask-support.ts';
+import { addKeys, copyMasked, maskEverything, targetFor } from './mask-support.ts';
 import type { MaskedCopy } from './mask-support.ts';
 import { addressOf } from './support.ts';
 import { withSource } from '../src/structure/index.ts';
@@ -17,10 +17,12 @@ const RULES: Omit<SliceRules, 'columns'> = {
 
 describe.each(testedMajors())('a masked copy of the sample source on PostgreSQL %i', (major) => {
   let source: SampleSource;
+  let target: string;
   let copy: MaskedCopy;
 
   beforeAll(async () => {
     source = await startSampleSource(major);
+    target = await targetFor(source.adminUrl);
     copy = await copyInto('copy_a');
   });
   afterAll(async () => {
@@ -29,16 +31,16 @@ describe.each(testedMajors())('a masked copy of the sample source on PostgreSQL 
 
   const copyInto = (schema: string, maskKey = Buffer.alloc(32, 7)) =>
     withSource(addressOf(source.readerUrl), (session) =>
-      withClient(source.adminUrl, (admin) =>
-        copyMasked(session, admin, { rules: RULES, schema, maskKey }),
+      withClient(target, (client) =>
+        copyMasked(session, client, { rules: RULES, schema, maskKey }),
       ),
     );
   const foundIn = async (schema: string): Promise<Finding[]> =>
-    (await withClient(source.adminUrl, (admin) => searchDatabase(admin))).filter(({ place }) =>
+    (await withClient(target, (admin) => searchDatabase(admin))).filter(({ place }) =>
       place.startsWith(`${schema}.`),
     );
   const query = async (text: string) =>
-    (await withClient(source.adminUrl, (admin) => admin.query<Record<string, unknown>>(text))).rows;
+    (await withClient(target, (admin) => admin.query<Record<string, unknown>>(text))).rows;
   const placeOf = (name: string) =>
     `copy_a.t${copy.prepared.tables.findIndex((table) => table.name === name)}`;
 
@@ -50,7 +52,7 @@ describe.each(testedMajors())('a masked copy of the sample source on PostgreSQL 
   });
 
   it('has only valid links and no repeated key (FR-MSK-03, FR-MSK-04)', async () => {
-    const links = await withClient(source.adminUrl, (admin) => addKeys(admin, copy));
+    const links = await withClient(target, (admin) => addKeys(admin, copy));
     expect(links).toBeGreaterThan(10);
   });
 
@@ -98,8 +100,8 @@ describe.each(testedMajors())('a masked copy of the sample source on PostgreSQL 
 
   it('leaves out what nobody decided about, without reading it (ADR-008)', async () => {
     const all = await withSource(addressOf(source.readerUrl), (session) =>
-      withClient(source.adminUrl, (admin) =>
-        copyMasked(session, admin, {
+      withClient(target, (client) =>
+        copyMasked(session, client, {
           rules: RULES,
           schema: 'copy_d',
           decide: (found) => {
