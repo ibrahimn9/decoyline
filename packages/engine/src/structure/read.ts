@@ -1,0 +1,192 @@
+import type pg from 'pg';
+
+import { readDefinitions } from './definitions.ts';
+import type { Definition } from './definitions.ts';
+import { readNotCopied } from './not-copied.ts';
+import type { NotCopied } from './not-copied.ts';
+import type { SourceSession } from './source.ts';
+import { describeType } from './types.ts';
+import type { ColumnType, TypeRow } from './types.ts';
+
+export interface Column {
+  name: string;
+  /** As PostgreSQL writes it, with its length and schema: `character varying(40)`. */
+  typeName: string;
+  type: ColumnType;
+  nullable: boolean;
+  /** A unique index covers exactly this column. */
+  unique: boolean;
+  /** Computed by PostgreSQL from other columns, so never read or sent. */
+  generated: boolean;
+}
+
+export interface Table {
+  schema: string;
+  name: string;
+  partitioned: boolean;
+  /** Empty when there is no primary key (BR-26). */
+  keyColumns: string[];
+  rowEstimate: number;
+  /** Why none of its rows can be copied, if so. */
+  problem: string | null;
+  columns: Column[];
+}
+
+export interface TableName {
+  schema: string;
+  name: string;
+}
+
+export interface Link {
+  child: TableName;
+  parent: TableName;
+  childColumns: string[];
+  parentColumns: string[];
+  nullable: boolean;
+  /** An index can find the child rows of a parent. */
+  indexed: boolean;
+}
+
+export interface Structure {
+  version: number;
+  tables: Table[];
+  links: Link[];
+  notCopied: NotCopied[];
+  /** Their text can hold personal data: it stays in memory (ADR-017). */
+  definitions: Definition[];
+}
+
+/**
+ * Partitions are left out: the table they belong to stands for them (LLD 2 §2). Rights, sizes
+ * and names only: this reads no row of any table.
+ */
+const TABLES = `
+SELECT c.oid::integer AS id, n.nspname::text AS schema, c.relname::text AS name,
+       c.relkind = 'p' AS partitioned,
+       CASE WHEN c.relkind = 'p' THEN
+         (SELECT coalesce(sum(greatest(leaf.reltuples, 0)), 0)
+          FROM pg_partition_tree(c.oid) part JOIN pg_class leaf ON leaf.oid = part.relid
+          WHERE part.isleaf)
+       ELSE greatest(c.reltuples, 0) END::double precision AS "rowEstimate",
+       CASE WHEN c.relpersistence = 'u' AND pg_is_in_recovery()
+            THEN 'unlogged table: a replica has no rows of it' END AS problem,
+       ARRAY(SELECT a.attname::text
+             FROM pg_constraint k, unnest(k.conkey) WITH ORDINALITY AS key (number, position)
+             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = key.number
+             WHERE k.conrelid = c.oid AND k.contype = 'p' ORDER BY key.position) AS "keyColumns"
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
+  AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+  AND NOT EXISTS (SELECT FROM pg_depend d
+                  WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+ORDER BY n.nspname, c.relname`;
+
+const COLUMNS = `
+SELECT a.attrelid::integer AS "tableId", a.attname::text AS name, a.atttypid::integer AS "typeId",
+       format_type(a.atttypid, a.atttypmod) AS "typeName",
+       NOT a.attnotnull AS nullable, a.attgenerated <> '' AS generated,
+       EXISTS (SELECT FROM pg_index i
+               WHERE i.indrelid = a.attrelid AND i.indisunique AND i.indisvalid
+                 AND i.indnkeyatts = 1 AND i.indkey[0] = a.attnum AND i.indpred IS NULL) AS "unique"
+FROM pg_attribute a
+WHERE a.attrelid = ANY ($1::oid[]) AND a.attnum > 0 AND NOT a.attisdropped
+ORDER BY a.attrelid, a.attnum`;
+
+const TYPES = `
+SELECT t.oid::integer AS oid, n.nspname::text AS schema, t.typname::text AS name,
+       t.typtype::text AS kind, (t.typcategory = 'A' AND t.typelem <> 0) AS "array",
+       CASE WHEN t.typcategory = 'A' THEN t.typelem
+            WHEN t.typtype = 'd' THEN t.typbasetype
+            ELSE coalesce(r.rngsubtype, 0) END::integer AS inner,
+       e.extname::text AS extension
+FROM pg_type t
+JOIN pg_namespace n ON n.oid = t.typnamespace
+LEFT JOIN pg_range r ON t.oid IN (r.rngtypid, r.rngmultitypid)
+LEFT JOIN pg_depend d
+  ON d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e'
+LEFT JOIN pg_extension e ON e.oid = d.refobjid`;
+
+/**
+ * A link declared on one partition counts for its whole table. A link over a period (PostgreSQL
+ * 18) is compared without its last column, the period: that gives every row it could need.
+ */
+const LINKS = `
+SELECT DISTINCT
+  coalesce(pg_partition_root(k.conrelid), k.conrelid)::oid::integer AS "childId",
+  coalesce(pg_partition_root(k.confrelid), k.confrelid)::oid::integer AS "parentId",
+  ARRAY(SELECT a.attname::text FROM unnest(x.child) WITH ORDINALITY AS key (number, position)
+        JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = key.number
+        ORDER BY key.position) AS "childColumns",
+  ARRAY(SELECT a.attname::text FROM unnest(x.parent) WITH ORDINALITY AS key (number, position)
+        JOIN pg_attribute a ON a.attrelid = k.confrelid AND a.attnum = key.number
+        ORDER BY key.position) AS "parentColumns",
+  EXISTS (SELECT FROM pg_attribute a
+          WHERE a.attrelid = k.conrelid AND a.attnum = ANY (x.child) AND NOT a.attnotnull) AS nullable,
+  EXISTS (SELECT FROM pg_index i
+          WHERE i.indrelid = k.conrelid AND i.indisvalid AND i.indpred IS NULL
+            AND i.indnkeyatts >= cardinality(x.child)
+            AND (i.indkey::smallint[])[0:cardinality(x.child) - 1] @> x.child) AS indexed
+FROM pg_constraint k
+CROSS JOIN LATERAL (
+  SELECT CASE WHEN period THEN trim_array(k.conkey, 1) ELSE k.conkey END AS child,
+         CASE WHEN period THEN trim_array(k.confkey, 1) ELSE k.confkey END AS parent
+  FROM (SELECT coalesce((to_jsonb(k) ->> 'conperiod')::boolean, false) AS period) p
+) x
+WHERE k.contype = 'f' AND k.conparentid = 0
+ORDER BY 1, 2, 3`;
+
+interface TableRow extends Omit<Table, 'columns'> {
+  id: number;
+}
+interface ColumnRow extends Omit<Column, 'type'> {
+  tableId: number;
+  typeId: number;
+}
+interface LinkRow extends Omit<Link, 'child' | 'parent'> {
+  childId: number;
+  parentId: number;
+}
+
+async function rows<T extends pg.QueryResultRow>(
+  client: pg.Client,
+  text: string,
+  values: unknown[] = [],
+): Promise<T[]> {
+  return (await client.query<T>(text, values)).rows;
+}
+
+/** Reads tables, columns, links and definitions from the catalogs (FR-SRC-03, FR-SRC-04). */
+export async function readStructure({ client, version }: SourceSession): Promise<Structure> {
+  const tableRows = await rows<TableRow>(client, TABLES);
+  const types = new Map((await rows<TypeRow>(client, TYPES)).map((type) => [type.oid, type]));
+
+  const tables = new Map<number, Table>(
+    tableRows.map(({ id, ...table }) => [id, { ...table, columns: [] }]),
+  );
+  for (const { tableId, typeId, ...column } of await rows<ColumnRow>(client, COLUMNS, [
+    [...tables.keys()],
+  ])) {
+    tables.get(tableId)?.columns.push({ ...column, type: describeType(typeId, types) });
+  }
+
+  const links: Link[] = [];
+  for (const { childId, parentId, ...link } of await rows<LinkRow>(client, LINKS)) {
+    const child = tables.get(childId);
+    const parent = tables.get(parentId);
+    // Both ends are missing only for tables of an extension, which are listed as not copied.
+    if (!child || !parent) continue;
+    links.push({
+      child: { schema: child.schema, name: child.name },
+      parent: { schema: parent.schema, name: parent.name },
+      ...link,
+    });
+  }
+
+  return {
+    version,
+    tables: [...tables.values()],
+    links,
+    notCopied: await readNotCopied(client),
+    definitions: await readDefinitions(client),
+  };
+}
