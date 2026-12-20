@@ -18,7 +18,9 @@ import {
   isUrl,
   isUuid,
   LONGEST_VALUE,
+  mayBeName,
   words,
+  writtenDate,
 } from './values.ts';
 import {
   ABOUT_WORDS,
@@ -73,7 +75,11 @@ export function spokenName(name: string): string {
     .join(' ');
 }
 
-const hasPhrase = (spoken: string, phrase: string) => ` ${spoken} `.includes(` ${phrase} `);
+/** German writes ä, ö and ü as ae, oe and ue where it can't use them: `staatsangehoerigkeit`. */
+const withoutUmlauts = (text: string) => text.replace(/([aou])e/g, '$1');
+const hasPhrase = (spoken: string, phrase: string) =>
+  ` ${spoken} `.includes(` ${phrase} `) ||
+  ` ${withoutUmlauts(spoken)} `.includes(` ${withoutUmlauts(phrase)} `);
 
 const PHRASES = COLUMN_WORDS.flatMap(
   ([kind, text]) => list(text).map((phrase) => ({ kind, phrase })),
@@ -158,7 +164,9 @@ export function suggest(column: ColumnToJudge): Suggestion {
     return { kind: 'identifier', confidence: FACT, reason: 'Identifies a row or points at one' };
   }
   if (best.confidence >= WORTH_SHOWING) return best;
-  return (best.confidence === 0 ? plain(column, values) : null) ?? unsure(values.length);
+  // Not enough for a suggestion, but the person deciding should know.
+  if (best.confidence > 0) return { kind: null, confidence: 0, reason: best.reason };
+  return plain(column, values) ?? unsure(values.length);
 }
 
 const KEY_FAMILIES = new Set(['integer', 'uuid', 'text']);
@@ -236,6 +244,10 @@ function judgeText(
   named: Kind | null,
   values: readonly string[],
 ): Suggestion {
+  const dates = values.map(writtenDate).filter((date) => date !== null);
+  if (dates.length > 0 && dates.length >= values.length * 0.8) {
+    return judgeDate(column, named, dates);
+  }
   const found: Suggestion[] = [];
   for (const [kind, test] of TEXT_TESTS) {
     let matching = count(values, test);
@@ -281,6 +293,7 @@ function judgeNumber(
   named: Kind | null,
   values: readonly string[],
 ): Suggestion {
+  if (named === null || named === 'date_of_birth') return judgeBirthYear(column, named, values);
   if (
     named !== 'phone' &&
     named !== 'card' &&
@@ -292,6 +305,20 @@ function judgeNumber(
   }
   const test = CONFIRMING[named] ?? (() => false);
   return score(column, named, true, count(values, test), values.length);
+}
+
+function judgeBirthYear(
+  column: ColumnToJudge,
+  named: Kind | null,
+  values: readonly string[],
+): Suggestion {
+  const years = values.filter((value) => /^(?:19|20)\d\d$/.test(value));
+  if (named === null && years.length < values.length * 0.8) return unsure(values.length);
+  return judgeDate(
+    column,
+    named,
+    years.map((year) => `${year}-01-01`),
+  );
 }
 
 function judgeDate(
@@ -321,6 +348,8 @@ function plain(column: ColumnToJudge, values: readonly string[]): Suggestion | n
   const harmless = HARMLESS[column.type.family];
   if (harmless !== undefined) return keep(harmless);
   if (column.type.family !== 'text' || values.length < ENOUGH_VALUES) return null;
+  // A short list of capitalised words can be a list of people.
+  if (count(values, mayBeName) / values.length >= 0.2) return null;
   const distinct = new Set(values).size;
   return distinct <= 20 && distinct / values.length <= 0.1
     ? keep(`Only ${distinct} different values in ${values.length}`)

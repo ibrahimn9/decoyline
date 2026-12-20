@@ -111,9 +111,8 @@ describe('hostile values', () => {
     '\n',
     'é',
   ];
-  const all = Object.entries(tests).filter(
-    (entry): entry is [string, (value: string) => unknown] =>
-      typeof entry[1] === 'function' && entry[0] !== 'LONGEST_VALUE',
+  const all = Object.entries(tests).flatMap(([name, test]) =>
+    typeof test === 'function' ? [[name, test] as const] : [],
   );
 
   it('takes time in proportion to the length (LLD 2 §4)', () => {

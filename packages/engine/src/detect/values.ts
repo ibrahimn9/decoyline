@@ -22,6 +22,7 @@ export function isPhone(value: string): boolean {
   if (digits.length < 8 || digits.length > 15) return false;
   return (
     /^(\+|00)[1-9]/.test(text) ||
+    /^[6-9]\d{2}[ .-]\d{3}[ .-]\d{3}$/.test(text) ||
     /^\(?0[1-9]/.test(text) ||
     /^\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}$/.test(text)
   );
@@ -123,8 +124,24 @@ export const isUrl = (value: string): boolean =>
 const WORD = "\\p{Lu}[\\p{L}\\p{M}'’.-]{0,40}";
 const PARTICLE = '(?:(?:de|du|la|le|van|von|der|den|di|da|del|el|bin|ben) ){0,3}';
 const FULL_NAME = new RegExp(`^${WORD}(?: ${PARTICLE}${WORD}){1,2}$`, 'u');
-/** Two or three capitalised words without digits. */
-export const isFullName = (value: string): boolean => FULL_NAME.test(value.trim());
+const NAME_IN_A_LIST = new RegExp(`^${PARTICLE}${WORD}(?: ${WORD})?, ${WORD}(?: ${WORD})?$`, 'u');
+/** Two or three capitalised words without digits, or `KARIM, Nadia`. */
+export const isFullName = (value: string): boolean =>
+  FULL_NAME.test(value.trim()) || NAME_IN_A_LIST.test(value.trim());
+
+const CAPITALISED = new RegExp(`^${PARTICLE}${WORD}$`, 'u');
+/** Could be a first or last name. So could a label: good for doubt, not for a suggestion. */
+export const mayBeName = (value: string): boolean =>
+  /\p{Ll}/u.test(value) && CAPITALISED.test(value.trim());
+
+/** `31/12/1990`, `31.12.1990` or `1990-12-31`, as `1990-12-31`; null for anything else. */
+export function writtenDate(value: string): string | null {
+  const text = value.trim();
+  const iso = /^(\d{4})[-/.](\d{2})[-/.](\d{2})$/.exec(text);
+  if (iso) return iso.slice(1).join('-');
+  const local = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(text);
+  return local ? `${local[3]}-${local[2]?.padStart(2, '0')}-${local[1]?.padStart(2, '0')}` : null;
+}
 
 const ONE_NAME = new RegExp(`^${PARTICLE}${WORD}(?:[ -]${WORD})?$`, 'iu');
 /** One name, such as `Nadia`. Only means something when the column's name says it too. */
@@ -145,7 +162,9 @@ export function words(value: string): string[] {
 export const isStreet = (value: string): boolean =>
   /\d/.test(value) &&
   value.length <= 200 &&
-  words(value).some((word) => STREETS.has(word) || /.(?:strasse|str|weg|platz|gasse)$/.test(word));
+  words(value.replace(/^\s*c\//i, 'calle ')).some(
+    (word) => STREETS.has(word) || /.(?:strasse|str|weg|platz|gasse)$/.test(word),
+  );
 
 const COMPANY_ENDINGS = new Set(
   list(

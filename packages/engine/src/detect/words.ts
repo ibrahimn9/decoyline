@@ -14,7 +14,8 @@ export const COLUMN_WORDS: readonly (readonly [Kind, string])[] = [
   [
     'phone',
     `phone, telephone, tel, mobile, cell, cellphone, fax, msisdn, whatsapp, portable, telefono,
-     movil, celular, telefon, telefonnummer, handy, handynummer, mobilnummer, rufnummer`,
+     movil, celular, telefon, telefonnummer, handy, handynummer, mobilnummer, rufnummer,
+     tlf, telno, telnr`,
   ],
   [
     'name',
@@ -24,14 +25,16 @@ export const COLUMN_WORDS: readonly (readonly [Kind, string])[] = [
      nom contact, pseudo, identifiant connexion, apellido, apellidos, primer apellido,
      segundo apellido, nombre completo, nombre cliente, nombre usuario, usuario, vorname, nachname,
      familienname, geburtsname, vollstandiger name, kundenname, benutzername, ansprechpartner,
-     signatory, beneficiary, recipient, destinataire, beneficiaire, destinatario, empfanger`,
+     signatory, beneficiary, recipient, destinataire, beneficiaire, destinatario, empfanger,
+     nom usage, identifiant, nombre pila, rufname, contact person, cardholder, titulaire, titular,
+     karteninhaber, hausarzt, medecin, medico`,
   ],
   [
     'address',
     `address, street, address line, zip, zipcode, zip code, postal code, postcode, city, town,
      adresse, rue, voie, code postal, cp, ville, commune, lieu naissance, direccion, calle,
      codigo postal, ciudad, localidad, domicilio, strasse, hausnummer, plz, postleitzahl, stadt,
-     ort, wohnort, anschrift, geburtsort, birthplace, birth place`,
+     ort, wohnort, anschrift, geburtsort, birthplace, birth place, addr, adr, lugar nacimiento`,
   ],
   [
     'company',
@@ -42,7 +45,8 @@ export const COLUMN_WORDS: readonly (readonly [Kind, string])[] = [
     'date_of_birth',
     `date of birth, birth date, birthdate, birthday, dob, born on, born, date naissance,
      date de naissance, naissance, ne le, fecha nacimiento, fecha de nacimiento, nacimiento,
-     geburtsdatum, geburtstag, geb datum`,
+     geburtsdatum, geburtstag, geb datum, year of birth, birth year, yob, annee naissance,
+     ano nacimiento, geburtsjahr, date naiss, gebdat`,
   ],
   [
     'card',
@@ -64,7 +68,9 @@ export const COLUMN_WORDS: readonly (readonly [Kind, string])[] = [
      securite sociale, numero secu, nir, passeport, piece identite, permis conduire, numero client,
      immatriculation, siret, dni, nie, nif, pasaporte, seguridad social, matricula, numero cliente,
      personalausweis, reisepass, steuernummer, steuer id, sozialversicherungsnummer, kundennummer,
-     kennzeichen`,
+     kennzeichen, ref, customer ref, reference number, tracking code, tracking number, code suivi,
+     num client, num cliente, num ss, codigo seguimiento, sendungsnummer, versichertennummer,
+     patient number`,
   ],
   [
     'secret',
@@ -79,7 +85,8 @@ export const COLUMN_WORDS: readonly (readonly [Kind, string])[] = [
      remark, remarks, observations, transcript, commentaire, commentaires, remarque, remarques, texte,
      avis,
      motif, comentario, comentarios, nota, notas, observaciones, mensaje, descripcion, texto,
-     bemerkung, bemerkungen, kommentar, notiz, notizen, nachricht, beschreibung, anmerkung`,
+     bemerkung, bemerkungen, kommentar, notiz, notizen, nachricht, beschreibung, anmerkung,
+     subject, objet, asunto, betreff`,
   ],
 ];
 
@@ -112,7 +119,8 @@ export const ABOUT_WORDS = `verified, confirmed, enabled, disabled, count, total
 export const SENSITIVE_WORDS = `gender, sex, religion, ethnicity, race, nationality, citizenship,
   marital status, diagnosis, disease, illness, allergy, allergies, medication, blood type,
   blood group, disability, pregnant, salary, wage, income, credit score, political, union member,
-  orientation, criminal, weight, sexe, genre, civilite, nationalite, situation familiale,
+  orientation, criminal, weight, poids, peso, gewicht, medical history, antecedents,
+  antecedentes, vorerkrankungen, sexe, genre, civilite, nationalite, situation familiale,
   diagnostic, maladie, allergie, traitement, groupe sanguin, handicap, salaire, revenu, syndicat,
   sexo, genero, nacionalidad, estado civil, diagnostico, enfermedad, alergia, alergias,
   medicacion, grupo sanguineo, discapacidad, salario, sueldo, ingresos, geschlecht,
@@ -120,8 +128,10 @@ export const SENSITIVE_WORDS = `gender, sex, religion, ethnicity, race, national
   blutgruppe, behinderung, gehalt, einkommen, age, edad, alter`;
 
 const STREET_WORDS = `street, st, road, rd, avenue, ave, lane, drive, boulevard, blvd, square,
-  court, way, rue, chemin, allee, impasse, place, quai, route, calle, avenida, plaza, paseo,
-  carretera, camino, strasse, str, weg, platz, gasse, ring`;
+  court, way, rue, chemin, allee, impasse, place, quai, route, cours, faubourg,
+  close, crescent, gardens, terrace, quay, calle, avenida, plaza, paseo,
+  carretera, camino, strasse, str, weg, platz, gasse, ring, ufer,
+  damm, chaussee`;
 
 export const list = (text: string): string[] =>
   text
