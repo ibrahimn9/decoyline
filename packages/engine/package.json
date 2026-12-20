@@ -8,6 +8,7 @@
     "./detect": "./src/detect/index.ts",
     "./discover": "./src/discover.ts",
     "./mask": "./src/mask/index.ts",
+    "./slice": "./src/slice/index.ts",
     "./sql": "./src/sql/index.ts",
     "./structure": "./src/structure/index.ts"
   },

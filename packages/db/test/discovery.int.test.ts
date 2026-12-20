@@ -223,6 +223,7 @@ describe('comparing with last time (LLD 2 §3)', () => {
       childColumns: ['user_id'],
       parentColumns: ['id'],
       nullable: true,
+      period: false,
       enforced: true,
       indexed: false,
     };

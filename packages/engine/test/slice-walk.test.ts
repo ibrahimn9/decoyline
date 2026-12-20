@@ -1,0 +1,320 @@
+import * as fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { chooseRows, resolveModes, SliceTooLargeError } from '../src/slice/index.ts';
+import type {
+  LinkMode,
+  ResolvedLink,
+  RowKey,
+  RowReader,
+  Slice,
+  SliceGraph,
+  SliceLink,
+  SliceLimits,
+  SliceTable,
+} from '../src/slice/index.ts';
+
+/** Tables of rows 0, 1, 2 …, and for each link what every child row points at. */
+interface World {
+  sizes: number[];
+  links: (SliceLink & { ends: number[][] })[];
+}
+
+const LIMITS: SliceLimits = { rows: 1e6, keys: 1e6, wholeTable: 3 };
+const key = (row: number): RowKey => [String(row)];
+const row = (one: RowKey) => Number(one[0]);
+
+const link = (
+  child: number,
+  parent: number,
+  ends: (number | null)[],
+  more?: Partial<SliceLink>,
+) => ({
+  child,
+  parent,
+  childColumns: [`to_${parent}`],
+  parentColumns: ['id'],
+  nullable: ends.includes(null),
+  manyParents: false,
+  indexed: true,
+  onlyWhen: null,
+  chosenMode: null,
+  broken: null,
+  ...more,
+  ends: ends.map((end) => (end === null ? [] : [end])),
+});
+
+const graphOf = ({ sizes, links }: World): SliceGraph =>
+  resolveModes(
+    sizes.map((_, i): SliceTable => ({
+      schema: 's',
+      name: `t${i}`,
+      keyKind: 'number',
+      keyWidth: 1,
+      hasRows: true,
+    })),
+    links,
+    0,
+  );
+
+class FakeReader implements RowReader {
+  readonly asked: string[] = [];
+  readonly #world: World;
+  readonly #roots: number[];
+  constructor(world: World, roots: number[]) {
+    this.#world = world;
+    this.#roots = roots;
+  }
+  #ends({ child, childColumns, parent }: ResolvedLink): number[][] {
+    const found = this.#world.links.find(
+      (l) => l.child === child && l.parent === parent && l.childColumns[0] === childColumns[0],
+    );
+    return found?.ends ?? [];
+  }
+  async *#chunks<T>(all: T[]) {
+    for (let i = 0; i < all.length; i += 2) yield await Promise.resolve(all.slice(i, i + 2));
+  }
+  chooseRoots() {
+    return this.#chunks(this.#roots.map(key));
+  }
+  wholeTable(table: number, most: number) {
+    const size = this.#world.sizes[table] ?? 0;
+    return Promise.resolve(size > most ? null : Array.from({ length: size }, (_, i) => key(i)));
+  }
+  parentsOf(one: ResolvedLink, children: readonly RowKey[]) {
+    this.asked.push(`parents of ${one.child} in ${one.parent}`);
+    const ends = this.#ends(one);
+    return Promise.resolve(children.flatMap((child) => (ends[row(child)] ?? []).map(key)));
+  }
+  childrenOf(one: ResolvedLink, parents: readonly RowKey[]) {
+    const wanted = new Set(parents.map(row));
+    const ends = this.#ends(one);
+    const rows = ends.flatMap((to, child) =>
+      to.some((end) => wanted.has(end)) ? [key(child)] : [],
+    );
+    return this.#chunks(rows);
+  }
+  allPairs(one: ResolvedLink) {
+    this.asked.push(`scan of ${one.child} for ${one.parent}`);
+    const pairs = this.#ends(one).flatMap((to, child) =>
+      to.map((end): [RowKey, RowKey] => [key(child), key(end)]),
+    );
+    return this.#chunks(pairs);
+  }
+  linkEnds(one: ResolvedLink, children: readonly RowKey[]) {
+    const ends = this.#ends(one);
+    return Promise.resolve(
+      children.map((child) => (ends[row(child)] ?? []).map(key)).filter((to) => to.length > 0),
+    );
+  }
+}
+
+const rowsOf = ({ kept }: Slice) =>
+  kept.map((rows) =>
+    rows
+      .slice(0, rows.size)
+      .map(row)
+      .sort((a, b) => a - b),
+  );
+
+async function walk(world: World, roots: number[], batch = 3, limits = LIMITS) {
+  const graph = graphOf(world);
+  const reader = new FakeReader(world, roots);
+  const slice = await chooseRows(graph, reader, {
+    limits,
+    alwaysInclude: [],
+    hashSeed: 7,
+    batch,
+  });
+  return { graph, slice, rows: rowsOf(slice), asked: reader.asked };
+}
+
+/** The definition of a slice, applied without any cleverness until nothing changes. */
+function slowly({ sizes, links }: World, graph: SliceGraph, roots: number[]): number[][] {
+  const kept = sizes.map(() => new Set<number>());
+  const owned = sizes.map(() => new Set<number>());
+  for (const one of roots) {
+    kept[0]?.add(one);
+    owned[0]?.add(one);
+  }
+  for (const [table, size] of sizes.entries()) {
+    if (graph.reached[table] || size > LIMITS.wholeTable) continue;
+    for (let i = 0; i < size; i += 1) kept[table]?.add(i);
+  }
+  const count = () => [...kept, ...owned].reduce((sum, set) => sum + set.size, 0);
+  for (let before = -1; before !== count();) {
+    before = count();
+    for (const [index, { child, parent, ends }] of links.entries()) {
+      const mode = graph.links[index]?.mode;
+      if (mode !== 'follow' && mode !== 'required') continue;
+      for (const [from, to] of ends.entries()) {
+        if (mode === 'follow' && to.some((end) => owned[parent]?.has(end))) {
+          kept[child]?.add(from);
+          owned[child]?.add(from);
+        }
+        if (kept[child]?.has(from)) for (const end of to) kept[parent]?.add(end);
+      }
+    }
+  }
+  return kept.map((set) => [...set].sort((a, b) => a - b));
+}
+
+const world: fc.Arbitrary<World> = fc
+  .array(fc.integer({ min: 0, max: 8 }), { minLength: 1, maxLength: 7 })
+  .chain((sizes) => {
+    const table = fc.nat({ max: sizes.length - 1 });
+    const oneLink = fc.record({
+      child: table,
+      parent: table,
+      nullable: fc.boolean(),
+      indexed: fc.boolean(),
+      manyParents: fc.boolean(),
+      conditional: fc.boolean(),
+      chosenMode: fc.option(fc.constantFrom<LinkMode>('follow', 'required', 'soft', 'cut'), {
+        freq: 4,
+      }),
+      picks: fc.array(fc.nat(), { minLength: 24, maxLength: 24 }),
+    });
+    return fc.array(oneLink, { maxLength: 12 }).map((drafts) => ({
+      sizes,
+      links: drafts.map(({ picks, conditional, ...draft }, index) => {
+        const parents = sizes[draft.parent] ?? 0;
+        const mayBeEmpty = draft.nullable || conditional || parents === 0;
+        const ends = Array.from({ length: sizes[draft.child] ?? 0 }, (_, i) => {
+          const pick = (n: number) => picks[(i * 3 + n) % 24] ?? 0;
+          if (parents === 0 || (mayBeEmpty && pick(0) % 3 === 0)) return [];
+          const end = pick(1) % parents;
+          return draft.manyParents ? [...new Set([end, pick(2) % parents])] : [end];
+        });
+        return {
+          ...draft,
+          childColumns: [`c${index}`],
+          parentColumns: ['id'],
+          onlyWhen: conditional ? { column: 'type', equals: 'x' } : null,
+          broken: null,
+          ends,
+        };
+      }),
+    }));
+  });
+
+describe('choosing rows', () => {
+  it('keeps exactly the rows that some path leads to, in any order of work', async () => {
+    const cases = fc.tuple(world, fc.array(fc.nat({ max: 7 })), fc.integer({ min: 1, max: 4 }));
+    await fc.assert(
+      fc.property(cases, async ([one, picked, batch]) => {
+        const roots = [...new Set(picked)].filter((root) => root < (one.sizes[0] ?? 0));
+        const { graph, rows } = await walk(one, roots, batch);
+        expect(rows).toEqual(slowly(one, graph, roots));
+
+        const turned = { ...one, links: one.links.toReversed() };
+        expect((await walk(turned, roots.toReversed(), 4)).rows).toEqual(rows);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('never leaves a link that points nowhere', async () => {
+    await fc.assert(
+      fc.property(world, async (one) => {
+        const { graph, slice, rows } = await walk(
+          one,
+          [0, 2].filter((r) => r < (one.sizes[0] ?? 0)),
+        );
+        for (const [index, { child, parent, ends }] of one.links.entries()) {
+          const kept = (rows[child] ?? [])
+            .map((from) => ends[from] ?? [])
+            .filter((to) => to.length);
+          const broken = kept.filter(
+            (to) => !to.every((end) => rows[parent]?.includes(end)),
+          ).length;
+          const mode = graph.links[index]?.mode;
+          if (mode === 'follow' || mode === 'required') expect(broken).toBe(0);
+          else {
+            const { filled, emptied } = slice.links[index] ?? {};
+            expect(filled).toBe(kept.length);
+            expect(emptied).toBe(mode === 'cut' ? kept.length : broken);
+          }
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('only adds rows when the share grows (BR-25), and none for a soft link (BR-22)', async () => {
+    await fc.assert(
+      fc.property(world, async (one) => {
+        const all = Array.from({ length: one.sizes[0] ?? 0 }, (_, i) => i);
+        const { graph, rows: small } = await walk(one, all.slice(0, 2));
+        const { rows: large } = await walk(one, all.slice(0, 5));
+        for (const [table, rows] of small.entries()) {
+          expect(large[table]).toEqual(expect.arrayContaining(rows));
+        }
+
+        const fixed = one.links.map((l, i) => ({ ...l, chosenMode: graph.links[i]?.mode ?? null }));
+        const hard = fixed.filter((l) => l.chosenMode === 'follow' || l.chosenMode === 'required');
+        expect((await walk({ ...one, links: hard }, all.slice(0, 2))).rows).toEqual(small);
+      }),
+      { numRuns: 300 },
+    );
+  });
+
+  it('takes the product of an order line, not its other lines', async () => {
+    // customers, orders, lines, products
+    const shop = {
+      sizes: [2, 2, 4, 9],
+      links: [link(1, 0, [0, 1]), link(2, 1, [0, 0, 1, 1]), link(2, 3, [5, 6, 5, 7])],
+    };
+    const { rows, slice, asked } = await walk(shop, [0]);
+    expect(rows).toEqual([[0], [0], [0, 1], [5, 6]]);
+    expect(slice.links.map(({ added }) => added)).toEqual([1, 2, 2]);
+    // Orders were found through their customer, so nobody asks for it again.
+    expect(asked).toEqual(['parents of 2 in 3']);
+  });
+
+  it('takes a small table without a path whole, and a large one not at all', async () => {
+    const { rows, slice } = await walk({ sizes: [1, 3, 4], links: [] }, [0]);
+    expect(rows).toEqual([[0], [0, 1, 2], []]);
+    expect(slice.takenWhole).toEqual([false, true, false]);
+  });
+
+  it('reads a table without an index once, after everything that could add a parent', async () => {
+    const scan = { indexed: false };
+    const chain = {
+      sizes: [2, 3, 3, 4],
+      links: [
+        link(3, 2, [0, 1, 2, 2], scan),
+        link(2, 1, [0, 1, 2], scan),
+        link(1, 0, [0, 0, 1], scan),
+      ],
+    };
+    const { rows, asked } = await walk(chain, [0], 1);
+    expect(rows).toEqual([[0], [0, 1], [0, 1], [0, 1]]);
+    expect(asked).toEqual(['scan of 1 for 0', 'scan of 2 for 1', 'scan of 3 for 2']);
+  });
+
+  it('scans again when a table without an index points to itself', async () => {
+    // Each row points at the one before, read from the far end.
+    const ends = Array.from({ length: 6 }, (_, i) => (i === 5 ? null : i + 1));
+    const tree = {
+      sizes: [6],
+      links: [link(0, 0, ends, { indexed: false, chosenMode: 'follow' })],
+    };
+    const { rows } = await walk(tree, [5]);
+    expect(rows).toEqual([[0, 1, 2, 3, 4, 5]]);
+  });
+
+  it('stops over a limit, and names the link that added most', async () => {
+    const big = {
+      sizes: [1, 50, 50],
+      links: [link(1, 0, Array<number>(50).fill(0)), link(2, 0, [0, 0])],
+    };
+    const error = (limits: Partial<SliceLimits>) =>
+      walk(big, [0], 3, { ...LIMITS, ...limits }).catch((e: unknown) => e);
+    const rows = await error({ rows: 20 });
+    expect(rows).toBeInstanceOf(SliceTooLargeError);
+    expect(rows).toMatchObject({ limit: 'rows', most: 20, link: 0 });
+    expect(await error({ keys: 10 })).toMatchObject({ limit: 'keys', most: 10 });
+    await expect(walk(big, [0], 3, { ...LIMITS, rows: 53 })).resolves.toBeDefined();
+  });
+});

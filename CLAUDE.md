@@ -40,7 +40,7 @@ Order of authority (higher wins):
 
 The safety rules in §6 stand above every document except Ibrahim's explicit decision, recorded in an ADR.
 
-**The design is approved** (2026-12-20): ADR-001 to ADR-018 are *Accepted*. A later ADR marked *Proposed* is not approved yet. If a document is missing something you need, don't guess and don't code around it: write the proposal and ask Ibrahim.
+**The design is approved** (2026-12-20): ADR-001 to ADR-019 are *Accepted*. A later ADR marked *Proposed* is not approved yet. If a document is missing something you need, don't guess and don't code around it: write the proposal and ask Ibrahim.
 
 | You are working on | Read first |
 |---|---|

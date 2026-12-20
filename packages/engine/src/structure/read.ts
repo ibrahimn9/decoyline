@@ -48,6 +48,8 @@ export interface Link {
   parentColumns: string[];
   /** The link can be emptied. */
   nullable: boolean;
+  /** Over a period: a child row can point at several parents, and the period isn't listed here. */
+  period: boolean;
   /** PostgreSQL guarantees that the parent exists. */
   enforced: boolean;
   /** An index can find the child rows of a parent. */
@@ -124,10 +126,11 @@ LEFT JOIN pg_extension e ON e.oid = d.refobjid`;
  */
 const LINKS = `
 SELECT "childId", "parentId", "childColumns", "parentColumns", bool_and(nullable) AS nullable,
-       bool_or(enforced) AS enforced, bool_and(indexed) AS indexed
+       bool_or(period) AS period, bool_or(enforced) AS enforced, bool_and(indexed) AS indexed
 FROM (SELECT
   coalesce(pg_partition_root(k.conrelid), k.conrelid)::oid::integer AS "childId",
   coalesce(pg_partition_root(k.confrelid), k.confrelid)::oid::integer AS "parentId",
+  x.period,
   ARRAY(SELECT a.attname::text FROM unnest(x.child) WITH ORDINALITY AS key (number, position)
         JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = key.number
         ORDER BY key.position) AS "childColumns",
@@ -148,7 +151,8 @@ FROM (SELECT
             AND (i.indkey::smallint[])[0:cardinality(x.child) - 1] @> x.child) AS indexed
 FROM pg_constraint k
 CROSS JOIN LATERAL (
-  SELECT CASE WHEN period THEN trim_array(k.conkey, 1) ELSE k.conkey END AS child,
+  SELECT period,
+         CASE WHEN period THEN trim_array(k.conkey, 1) ELSE k.conkey END AS child,
          CASE WHEN period THEN trim_array(k.confkey, 1) ELSE k.confkey END AS parent
   FROM (SELECT coalesce((to_jsonb(k) ->> 'conperiod')::boolean, false) AS period) p
 ) x
