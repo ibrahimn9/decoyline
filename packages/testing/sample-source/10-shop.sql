@@ -171,8 +171,8 @@ INSERT INTO crm.customers
    note, created_at)
 VALUES
   (873645129, 'CANARY-customer-name-0001', 'CANARY-customer-email-0002@example.com',
-   '+33 1 99 00 47 11', '1931-02-27', 'FR3399999999990047110081234', '9999990047110081',
-   '203.0.113.77', 1,
+   '+33 1 00 00 47 11', '1931-02-27', 'FR3399999999990047110081234', '9999990047110081',
+   '10.47.113.77', 1,
    '{"nickname": "CANARY-profile-value-0003", "contacts": [{"CANARY-json-key-0004": true}]}',
    'Wrote from CANARY-note-email-0005@example.com about the late parcel.',
    '2023-11-05 03:17:42.918273+00');

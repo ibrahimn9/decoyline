@@ -158,7 +158,7 @@ INSERT INTO types.arrays VALUES (
   ARRAY['ca7a5700-47ab-4c0d-9e1f-5a3b7c9d0155'::uuid],
   ARRAY['1909-05-21'::date],
   ARRAY['1977-01-27 10:32:35.182757+00'::timestamptz],
-  ARRAY['203.0.113.158'::inet],
+  ARRAY['10.47.113.158'::inet],
   ARRAY[convert_to('CANARY-bytea-array-0159', 'UTF8')],
   ARRAY['{"CANARY-jsonb-array-0160": 1}'::jsonb],
   ARRAY['CANARY-enum-label-0101@example.com'::types.mood],

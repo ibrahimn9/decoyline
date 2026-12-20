@@ -35,16 +35,21 @@ const exact = (place: string, ...forms: [string, ...string[]]): Canary => ({
 
 const uuid = (place: string, value: string) => exact(place, value, value.replaceAll('-', ''));
 
+/**
+ * Invented, and nobody's: French numbers never begin with 01 00, and 10.… is a private network.
+ * Nor are they in the small ranges that our fakes come from, for fiction or documentation: there,
+ * the fake of somebody else would sometimes equal a canary.
+ */
 export const CANARIES: readonly Canary[] = [
   // 10-shop.sql
   exact('crm.customers.id', '873645129'),
   text('crm.customers.full_name', 'CANARY-customer-name-0001'),
   text('crm.customers.email', 'CANARY-customer-email-0002'),
-  exact('crm.customers.phone', '+33 1 99 00 47 11', '33199004711', '0199004711', '01 99 00 47 11'),
+  exact('crm.customers.phone', '+33 1 00 00 47 11', '33100004711', '0100004711', '01 00 00 47 11'),
   exact('crm.customers.birth_date', '1931-02-27'),
   exact('crm.customers.iban', 'FR3399999999990047110081234', 'FR33 9999 9999 9900 4711 0081 234'),
   exact('crm.customers.card_number', '9999990047110081', '9999 9900 4711 0081'),
-  exact('crm.customers.last_ip', '203.0.113.77'),
+  exact('crm.customers.last_ip', '10.47.113.77'),
   text('crm.customers.profile', 'CANARY-profile-value-0003'),
   text('crm.customers.profile', 'CANARY-json-key-0004'),
   text('crm.customers.note', 'CANARY-note-email-0005'),
@@ -126,7 +131,7 @@ export const CANARIES: readonly Canary[] = [
   uuid('types.arrays.a_uuid', 'ca7a5700-47ab-4c0d-9e1f-5a3b7c9d0155'),
   exact('types.arrays.a_date', '1909-05-21'),
   exact('types.arrays.a_timestamptz', '1977-01-27 10:32:35.182757', '1977-01-27T10:32:35.182'),
-  exact('types.arrays.a_inet', '203.0.113.158'),
+  exact('types.arrays.a_inet', '10.47.113.158'),
   text('types.arrays.a_bytea', 'CANARY-bytea-array-0159'),
   text('types.arrays.a_jsonb', 'CANARY-jsonb-array-0160'),
   text('types.arrays.a_composite', 'CANARY-composite-array-0161'),
