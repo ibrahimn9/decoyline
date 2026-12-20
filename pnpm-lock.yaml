@@ -321,6 +321,9 @@ importers:
       '@decoyline/testing':
         specifier: workspace:*
         version: link:../testing
+      '@noble/ciphers':
+        specifier: 2.5.0
+        version: 2.5.0
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
@@ -628,6 +631,10 @@ packages:
         optional: true
       '@fastify/view':
         optional: true
+
+  '@noble/ciphers@2.5.0':
+    resolution: {integrity: sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww==}
+    engines: {node: '>= 20.19.0'}
 
   '@oxc-project/types@0.163.0':
     resolution: {integrity: sha512-qhrnX/CaAe5hmDfzReWpZifJ7hJ7hfR4ChsDF355GjyoQAJjB2wXy5aFvJqpNCu1sEevUO45REl7JgtF1X+y8w==}
@@ -2488,6 +2495,8 @@ snapshots:
       path-to-regexp: 8.4.2
       rxjs: 7.8.2
       tslib: 2.9.1
+
+  '@noble/ciphers@2.5.0': {}
 
   '@oxc-project/types@0.163.0': {}
 
