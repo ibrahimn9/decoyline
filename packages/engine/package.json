@@ -5,12 +5,18 @@
   "type": "module",
   "description": "The copy engine: structure, detect, slice, mask, copy, check. No framework.",
   "exports": {
-    "./sql": "./src/sql/index.ts"
+    "./sql": "./src/sql/index.ts",
+    "./structure": "./src/structure/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@decoyline/testing": "workspace:*",
+    "@types/pg": "8.23.1",
     "fast-check": "5.0.1"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

@@ -297,7 +297,17 @@ importers:
         version: 8.23.1
 
   packages/engine:
+    dependencies:
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
     devDependencies:
+      '@decoyline/testing':
+        specifier: workspace:*
+        version: link:../testing
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
       fast-check:
         specifier: 5.0.1
         version: 5.0.1
