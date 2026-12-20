@@ -108,6 +108,45 @@ export class ApiHarness {
     return row?.id ?? '';
   }
 
+  /** A source as rows only: nothing here reaches a real database. */
+  async addSource(name: string): Promise<string> {
+    const [row] = await this.admin<{ id: string }>(
+      `INSERT INTO sources (name, host, port, database, username, sealed_password)
+       VALUES ($1, 'db.test', 5432, 'shop', 'reader', '\\x00') RETURNING id`,
+      [name],
+    );
+    return row?.id ?? '';
+  }
+
+  async addReleasedRefresh(sourceId: string): Promise<string> {
+    await this.admin(
+      `INSERT INTO rule_versions (source_id, version, rules) VALUES ($1, 1, '{}')
+       ON CONFLICT DO NOTHING`,
+      [sourceId],
+    );
+    const [row] = await this.admin<{ id: string }>(
+      `INSERT INTO refreshes (source_id, rules_version, state, master_name, data_as_of, finished_at)
+       VALUES ($1, 1, 'released', 'dl_m_' || substr(md5(random()::text), 1, 12), now(), now())
+       RETURNING id`,
+      [sourceId],
+    );
+    return row?.id ?? '';
+  }
+
+  async addCopy(sourceId: string, ownerId: string, state = 'ready'): Promise<string> {
+    const refreshId = await this.addReleasedRefresh(sourceId);
+    const [row] = await this.admin<{ id: string }>(
+      `WITH part AS (SELECT substr(md5(random()::text), 1, 12) AS p)
+       INSERT INTO copies (source_id, refresh_id, owner_id, name, database_name, login_name, state,
+                           expires_at)
+       SELECT $1, $2, $3, 'copy ' || p, 'dl_c_' || p, 'dl_u_' || p, $4::copy_state,
+              now() + interval '7 days'
+       FROM part RETURNING id`,
+      [sourceId, refreshId, ownerId, state],
+    );
+    return row?.id ?? '';
+  }
+
   async send(
     url: string,
     { method = 'GET', body, as, bare = false, ip }: Send = {},

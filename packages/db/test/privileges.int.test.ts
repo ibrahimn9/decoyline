@@ -165,6 +165,7 @@ describe("the two accounts' rights (LLD 1)", () => {
           account: 'decoyline_api',
           name: 'change_copy(uuid,text,boolean,timestamp with time zone)',
         },
+        { account: 'decoyline_api', name: 'disable_person(uuid,uuid)' },
         {
           account: 'decoyline_api',
           name: 'request_copy(uuid,uuid,uuid,text,boolean,timestamp with time zone,text)',

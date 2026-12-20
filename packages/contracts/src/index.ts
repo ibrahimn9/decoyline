@@ -7,3 +7,4 @@ export type Health = z.infer<typeof healthSchema>;
 export * from './common.ts';
 export * from './problems.ts';
 export * from './session.ts';
+export * from './people.ts';

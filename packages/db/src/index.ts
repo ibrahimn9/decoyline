@@ -58,7 +58,13 @@ export {
 export type { Pool, SourceRow } from './sources.ts';
 export {
   acceptInvitation,
+  changePerson,
   endSession,
+  findPerson,
+  invitePerson,
+  inviteAgain,
+  listPeople,
+  setRole,
   findPersonToSignIn,
   findSessionCaller,
   findTokenCaller,
@@ -66,6 +72,14 @@ export {
   sourcesOf,
   startSession,
 } from './people.ts';
-export type { Caller, InvitationRefusal, SourceRole } from './people.ts';
+export type {
+  Caller,
+  InvitationRefusal,
+  PeopleRefusal,
+  PersonListed,
+  SourceRole,
+} from './people.ts';
+export { pageOf } from './pages.ts';
+export type { Page, PageRequest } from './pages.ts';
 export { sourceOf } from './access.ts';
 export type { Scope } from './access.ts';

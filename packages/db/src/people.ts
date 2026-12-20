@@ -1,6 +1,8 @@
 import { sql } from '@decoyline/engine/sql';
 import type pg from 'pg';
 
+import { pageOf } from './pages.ts';
+import type { Page, PageRequest } from './pages.ts';
 import { inTransaction } from './transaction.ts';
 
 export type SourceRole = 'developer' | 'reviewer';
@@ -207,5 +209,205 @@ export async function acceptInvitation(
       [found.personId],
     );
     return { personId: found.personId };
+  });
+}
+
+export interface PersonListed {
+  id: string;
+  email: string | null;
+  name: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  /** Has used an invitation. */
+  joined: boolean;
+  createdAt: Date;
+  roles: { sourceId: string; role: SourceRole }[];
+}
+
+const LISTED = sql`p.id, p.email, p.name, p.is_admin AS "isAdmin",
+  p.disabled_at IS NOT NULL AS disabled, p.password_hash IS NOT NULL AS joined,
+  p.created_at AS "createdAt",
+  coalesce((SELECT jsonb_agg(jsonb_build_object('sourceId', r.source_id, 'role', r.role)
+                             ORDER BY r.source_id)
+            FROM source_roles r WHERE r.person_id = p.id), '[]') AS roles`;
+
+export async function listPeople(pool: pg.Pool, page: PageRequest): Promise<Page<PersonListed>> {
+  const { rows } = await pool.query<PersonListed>(
+    sql`SELECT ${LISTED} FROM people p
+        WHERE $1::uuid IS NULL OR p.id > $1 ORDER BY p.id LIMIT $2`,
+    [page.after ?? null, page.limit + 1],
+  );
+  return pageOf(rows, page.limit);
+}
+
+export async function findPerson(
+  pool: pg.Pool,
+  personId: string,
+): Promise<PersonListed | undefined> {
+  const { rows } = await pool.query<PersonListed>(
+    sql`SELECT ${LISTED} FROM people p WHERE p.id = $1`,
+    [personId],
+  );
+  return rows[0];
+}
+
+export type PeopleRefusal = 'not_found' | 'name_in_use' | 'self';
+
+const note = (
+  client: pg.ClientBase,
+  by: string,
+  action: string,
+  personId: string,
+  details: Record<string, unknown> = {},
+) =>
+  client.query(
+    `INSERT INTO history (person_id, action, subject, details)
+     SELECT $1, $2, name, $4::jsonb || jsonb_build_object('person_id', id) FROM people WHERE id = $3`,
+    [by, action, personId, details],
+  );
+
+/** Adds a person who can sign in once they used the invitation (FR-USR-02). */
+export async function invitePerson(
+  pool: pg.Pool,
+  by: string,
+  person: { email: string; name: string; isAdmin: boolean },
+  tokenHash: Buffer,
+  hours: number,
+): Promise<{ personId: string } | { refused: PeopleRefusal }> {
+  return inTransaction(pool, async (client) => {
+    const { rows: taken } = await client.query(
+      'SELECT FROM people WHERE lower(email) = lower($1)',
+      [person.email],
+    );
+    if (taken.length > 0) return { refused: 'name_in_use' };
+    const { rows } = await client.query<{ id: string }>(
+      'INSERT INTO people (email, name, is_admin) VALUES ($1, $2, $3) RETURNING id',
+      [person.email, person.name, person.isAdmin],
+    );
+    const personId = rows[0]?.id ?? '';
+    await client.query(
+      `INSERT INTO invitations (token_hash, person_id, expires_at)
+       VALUES ($1, $2, now() + make_interval(hours => $3))`,
+      [tokenHash, personId, hours],
+    );
+    await note(client, by, 'person.invited', personId, { is_admin: person.isAdmin });
+    return { personId };
+  });
+}
+
+/**
+ * A new link for a person who isn't disabled: when the first one expired, or to set another
+ * password. Earlier links stop working.
+ */
+export async function inviteAgain(
+  pool: pg.Pool,
+  by: string,
+  personId: string,
+  tokenHash: Buffer,
+  hours: number,
+): Promise<PeopleRefusal | null> {
+  return inTransaction(pool, async (client) => {
+    const { rows } = await client.query(
+      'SELECT FROM people WHERE id = $1 AND disabled_at IS NULL AND email IS NOT NULL FOR UPDATE',
+      [personId],
+    );
+    if (rows.length === 0) return 'not_found';
+    await client.query('DELETE FROM invitations WHERE person_id = $1 AND used_at IS NULL', [
+      personId,
+    ]);
+    await client.query(
+      `INSERT INTO invitations (token_hash, person_id, expires_at)
+       VALUES ($1, $2, now() + make_interval(hours => $3))`,
+      [tokenHash, personId, hours],
+    );
+    await note(client, by, 'person.invited_again', personId);
+    return null;
+  });
+}
+
+/**
+ * Name, admin and disabled (FR-USR-03). Nobody disables themselves or takes their own admin
+ * right, so that there is always someone who can undo it.
+ */
+export async function changePerson(
+  pool: pg.Pool,
+  by: string,
+  personId: string,
+  change: {
+    name?: string | undefined;
+    isAdmin?: boolean | undefined;
+    disabled?: boolean | undefined;
+  },
+): Promise<PeopleRefusal | null> {
+  return inTransaction(pool, async (client) => {
+    // One change of admins at a time, so that two admins can't remove each other.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('admins', 0))");
+    const { rows } = await client.query<{ name: string; isAdmin: boolean; disabled: boolean }>(
+      `SELECT name, is_admin AS "isAdmin", disabled_at IS NOT NULL AS disabled
+       FROM people WHERE id = $1 FOR UPDATE`,
+      [personId],
+    );
+    const before = rows[0];
+    if (!before) return 'not_found';
+    if (personId === by && (change.isAdmin === false || change.disabled === true)) return 'self';
+    if (change.name !== undefined && change.name !== before.name) {
+      await client.query('UPDATE people SET name = $2 WHERE id = $1', [personId, change.name]);
+      await note(client, by, 'person.renamed', personId);
+    }
+    if (change.isAdmin !== undefined && change.isAdmin !== before.isAdmin) {
+      await client.query('UPDATE people SET is_admin = $2 WHERE id = $1', [
+        personId,
+        change.isAdmin,
+      ]);
+      await note(
+        client,
+        by,
+        change.isAdmin ? 'person.made_admin' : 'person.admin_removed',
+        personId,
+      );
+    }
+    if (change.disabled === true && !before.disabled) {
+      await client.query('SELECT disable_person($1, $2)', [personId, by]);
+    } else if (change.disabled === false && before.disabled) {
+      await client.query('UPDATE people SET disabled_at = NULL WHERE id = $1', [personId]);
+      await note(client, by, 'person.enabled', personId);
+    }
+    return null;
+  });
+}
+
+/** Gives a role on one source, or takes it away with null (FR-USR-02). */
+export async function setRole(
+  pool: pg.Pool,
+  by: string,
+  sourceId: string,
+  personId: string,
+  role: SourceRole | null,
+): Promise<PeopleRefusal | null> {
+  return inTransaction(pool, async (client) => {
+    const { rows } = await client.query<{ name: string }>('SELECT name FROM people WHERE id = $1', [
+      personId,
+    ]);
+    if (!rows[0]) return 'not_found';
+    const { rows: changed } =
+      role === null
+        ? await client.query(
+            'DELETE FROM source_roles WHERE source_id = $1 AND person_id = $2 RETURNING role',
+            [sourceId, personId],
+          )
+        : await client.query(
+            `INSERT INTO source_roles (source_id, person_id, role) VALUES ($1, $2, $3)
+             ON CONFLICT (source_id, person_id) DO UPDATE SET role = excluded.role
+             WHERE source_roles.role <> excluded.role RETURNING role`,
+            [sourceId, personId, role],
+          );
+    if (changed.length > 0) {
+      await client.query(
+        `INSERT INTO history (source_id, person_id, action, subject, details)
+         VALUES ($1, $2, $3, $4, jsonb_build_object('person_id', $5::uuid, 'role', $6::text))`,
+        [sourceId, by, role === null ? 'role.removed' : 'role.given', rows[0].name, personId, role],
+      );
+    }
+    return null;
   });
 }
