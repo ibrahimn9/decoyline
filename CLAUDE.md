@@ -189,12 +189,9 @@ One leak ends this project's credibility. These rules win over speed, features a
 
 ### Commands
 
-Run `nvm use` first. Update this section in the same commit as any script. They exist so far:
-`pnpm install`, `format`, `format:check`, `lint`, `typecheck`, `build`, `test:unit`, `test:integration` (starts its own containers), `e2e` (after `build`; not part of CI yet), `stack:up`, `stack:down` (keeps our database and the copies; the sample source starts fresh) and `stack:reset` (deletes the dev stack's volumes), and `db:migrate` (our own database, after `stack:up`).
+Run `nvm use` first. Update this section in the same commit as any script. `pnpm install`, `format`, `format:check`, `lint`, `typecheck`, `build`, `test:unit`, `test:integration` (starts its own containers, PostgreSQL 18 only), `test:integration:all` (15 to 19), `e2e` (after `build`; not part of CI yet), `stack:up`, `stack:down` (keeps our database and the copies; the sample source starts fresh) and `stack:reset` (deletes the dev stack's volumes), `db:migrate` (our own database, after `stack:up`), `secrets:scan`, `audit:deps`, and `ci:local` for everything CI runs, in the same order.
 
-Still to come in M1: `secrets:scan`, `audit:deps`, and `ci:local` for everything CI runs.
-
-New here: `leak:check`, the full pipeline against the canary database, crashes included. It is part of `ci:local`.
+New here: `leak:check`, which is part of `ci:local`. It will run the full pipeline against the canary database, crashes included. **Today it is only the frame:** nothing reads the source yet, so a clean result proves nothing about leaks. It prints what it doesn't cover. Each milestone adds its part.
 
 Before each commit run format, lint, typecheck and the tests you touched. Before ending a milestone run `pnpm ci:local`.
 

@@ -1,0 +1,44 @@
+# The same checks in the same order as `pnpm ci:local` (tech spec §7); tooling/ci.test.ts compares
+# the two lists. One job, so the order is the one written here.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the secrets scan reads the whole history
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      # Node 25 and later no longer ship corepack; package.json pins pnpm's version.
+      - run: npm install --global corepack@0.37.0 && corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
+      - run: pnpm test:unit
+      - run: pnpm test:integration:all
+      - run: pnpm leak:check
+      - run: pnpm secrets:scan
+      - run: pnpm audit:deps
