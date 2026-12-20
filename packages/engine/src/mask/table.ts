@@ -1,5 +1,5 @@
 import { blankOf } from './blank.ts';
-import type { Mask, PathMask, PathRule } from './catalog.ts';
+import type { Mask, MaskKind, PathMask, PathRule } from './catalog.ts';
 import { birthFake, daysToMove, moveDate } from './dates.ts';
 import { MaskError } from './error.ts';
 import { notItself, textFake } from './fakes.ts';
@@ -78,6 +78,9 @@ export interface TableMask {
   losses: ReadonlyMap<string, JsonLosses>;
 }
 
+/** Told about every original that gets a fake, for the leak check (ADR-010). */
+export type Collect = (kind: MaskKind, original: string) => void;
+
 /** Replaces values of one column. `about` has one entry for each value. */
 type Items = (originals: readonly string[], about: readonly Cell[]) => Cell[];
 
@@ -91,6 +94,7 @@ export function maskTable(
   settings: MaskSettings,
   /** The common keys of each JSON column (ADR-021). */
   commonKeys: ReadonlyMap<string, ReadonlySet<string>>,
+  collect: Collect = () => undefined,
 ): TableMask {
   const losses = new Map<string, JsonLosses>();
   const read: string[] = [];
@@ -144,6 +148,7 @@ export function maskTable(
       settings,
       common: commonKeys.get(name) ?? new Set(),
       losses: loss,
+      collect,
     });
     const about =
       mask.basedOn === null
@@ -228,6 +233,7 @@ interface ItemContext {
   settings: MaskSettings;
   common: ReadonlySet<string>;
   losses: JsonLosses;
+  collect: Collect;
 }
 
 const each =
@@ -236,6 +242,16 @@ const each =
     originals.map((original, i) => fake(original, about[i] ?? null));
 
 function itemsOf(mask: Mask, type: ColumnType, key: SharedKey, context: ItemContext): Items {
+  const fakes = fakesOf(mask, type, key, context);
+  // Numbers match by chance, and the values inside JSON are collected one by one.
+  if (mask.kind === 'json' || type.family === 'integer' || type.family === 'number') return fakes;
+  return (originals, about) => {
+    for (const original of originals) context.collect(mask.kind, original);
+    return fakes(originals, about);
+  };
+}
+
+function fakesOf(mask: Mask, type: ColumnType, key: SharedKey, context: ItemContext): Items {
   const { maskKey, settings } = context;
   const digest = (kind: string) => digestWith(deriveKey(maskKey, `fake:${kind}`));
   const own = { settings, room: key.room, digest };
@@ -331,7 +347,7 @@ const hardwareAddress = ({ base }: ColumnType, digest: Digest, original: string)
 function jsonOf(
   paths: ReadonlyMap<string, PathRule>,
   digest: FakeContext['digest'],
-  { maskKey, settings, common, losses }: ItemContext,
+  { maskKey, settings, common, losses, collect }: ItemContext,
 ): (original: string) => Cell {
   const own = { settings, room: Infinity, digest };
   const text = textFake({ kind: 'free_text' }, own);
@@ -386,11 +402,16 @@ function jsonOf(
     paths,
     common,
     {
-      text: neutral,
+      text: (original) => {
+        collect('free_text', original);
+        return neutral(original);
+      },
       amount,
       at: (path, original, isNumber) => {
         const fake = fakes.get(path);
-        if (!fake) throw new MaskError('a path of JSON has no fake');
+        const rule = paths.get(path);
+        if (!fake || rule?.do !== 'mask') throw new MaskError('a path of JSON has no fake');
+        if (!isNumber) collect(rule.mask.kind, original);
         return { text: fake(original, isNumber), isNumber };
       },
     },

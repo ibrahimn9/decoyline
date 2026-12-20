@@ -5,7 +5,7 @@ export type { BlankColumn } from './blank.ts';
 export { InvalidMaskError, masksFor, readMask, suggestMask } from './catalog.ts';
 export type { Mask, MaskKind, PathRule, TextMask } from './catalog.ts';
 export { MaskError } from './error.ts';
-export { leastRoom, variety } from './fakes.ts';
+export { isReserved, leastRoom, variety } from './fakes.ts';
 export type { MaskSettings } from './fakes.ts';
 export { groupColumns } from './groups.ts';
 export type { ColumnPair, KeyGroup } from './groups.ts';
@@ -15,10 +15,14 @@ export { deriveKey } from './keys.ts';
 export type { KeyLabel } from './keys.ts';
 export { LANGUAGES } from './lists.ts';
 export type { Language } from './lists.ts';
+export { splitArray } from './literals.ts';
+export { writePath } from './path.ts';
+export type { JsonPath } from './path.ts';
 export { maskTable } from './table.ts';
 export type {
   About,
   Cell,
+  Collect,
   ColumnTreatment,
   MaskedColumn,
   SharedKey,

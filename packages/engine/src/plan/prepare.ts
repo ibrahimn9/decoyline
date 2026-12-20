@@ -1,10 +1,11 @@
 import type { ObjectRules } from './definitions.ts';
+import { columnsToEmpty } from './empty.ts';
 import { asSliceTable } from '../copy/rows.ts';
 import { columnAction } from '../mask/index.ts';
 import type { ColumnRule } from '../mask/index.ts';
 import { resolveModes } from '../slice/index.ts';
 import type { LinkMode, RowKey, SliceGraph, SliceLink } from '../slice/index.ts';
-import type { Column, Structure, Table, TableName } from '../structure/index.ts';
+import type { Column, Link, Structure, Table, TableName } from '../structure/index.ts';
 
 /** What was decided about a link, or a link the database doesn't declare (FR-SLC-05, FR-SLC-06). */
 export interface LinkRule {
@@ -71,6 +72,8 @@ export interface PreparedSlice {
   graph: SliceGraph;
   /** In the order of the graph. */
   tables: readonly Table[];
+  /** By link: the columns of a child row that become empty if its parent isn't in the slice. */
+  empties: readonly (readonly string[])[];
   problems: Note[];
   warnings: Note[];
 }
@@ -114,6 +117,7 @@ export function prepareSlice(
   const problems: Note[] = [];
   const warnings: Note[] = [];
   const links: SliceLink[] = [];
+  const empties: string[][] = [];
   for (const link of linksToUse(structure, rules.links)) {
     const child = position.get(nameKey(link.child));
     const parent = position.get(nameKey(link.parent));
@@ -130,7 +134,7 @@ export function prepareSlice(
     const broken = whyBroken(link, childTable, parentTable, rules.columns);
     let { mode } = link;
     if (broken !== null) {
-      if (link.enforced && !link.emptiable) {
+      if (link.enforced && link.empties === null) {
         problems.push({
           code: 'link_blocked',
           message: `${name} must point at a row of ${nameOf(parentTable)}, but ${broken}.`,
@@ -141,7 +145,7 @@ export function prepareSlice(
           message: `${name} will point nowhere: ${broken}.`,
         });
       }
-    } else if ((mode === 'soft' || mode === 'cut') && !link.emptiable) {
+    } else if ((mode === 'soft' || mode === 'cut') && link.empties === null) {
       problems.push({
         code: 'link_cannot_be_cut',
         message: `${name} can't be empty, so it can't be cut or kept only if present.`,
@@ -153,7 +157,7 @@ export function prepareSlice(
       parent,
       childColumns: link.childColumns,
       parentColumns: link.parentColumns,
-      nullable: link.emptiable,
+      nullable: link.empties !== null,
       enforced: link.enforced,
       manyParents: link.manyParents,
       indexed: link.indexed,
@@ -161,19 +165,22 @@ export function prepareSlice(
       chosenMode: mode,
       broken,
     });
+    empties.push(link.empties ?? []);
   }
 
   const graph = resolveModes(tables.map(asSliceTable), links, root);
   warnings.push(...warningsOf(graph, tables));
-  return { graph, tables, problems, warnings };
+  return { graph, tables, empties, problems, warnings };
 }
 
 const nameKey = ({ schema, name }: TableName) => JSON.stringify([schema, name]);
 
 interface UsableLink extends LinkRule {
-  emptiable: boolean;
+  /** Null: it can't be emptied. */
+  empties: string[] | null;
   enforced: boolean;
   manyParents: boolean;
+  period: Link['period'];
   indexed: boolean;
   /** Why a link a reviewer added doesn't fit the source, if so. */
   unusable: string | null;
@@ -184,6 +191,11 @@ function linksToUse(
   { tables, links }: Pick<Structure, 'tables' | 'links'>,
   rules: readonly LinkRule[],
 ): UsableLink[] {
+  const emptiesOf = (link: Link): string[] | null => {
+    const child = tables.find((table) => sameTable(table, link.child));
+    const others = links.filter((other) => other !== link && sameTable(other.child, link.child));
+    return child ? columnsToEmpty(link, child, others) : null;
+  };
   const declared = links.map((link): UsableLink => {
     const rule = rules.find(
       (one) =>
@@ -201,9 +213,10 @@ function linksToUse(
       onlyWhen: null,
       declared: true,
       mode: rule?.mode ?? null,
-      emptiable: link.nullable,
+      empties: emptiesOf(link),
       enforced: link.enforced,
-      manyParents: link.period,
+      manyParents: link.period !== null,
+      period: link.period,
       indexed: link.indexed,
       unusable: null,
     };
@@ -222,8 +235,14 @@ function linksToUse(
     return [
       {
         ...rule,
-        emptiable: own.some((column) => column?.nullable === true),
+        empties: columnsToEmpty({ ...rule, matchFull: false }, child, [
+          ...links.filter((link) => sameTable(link.child, child)),
+          ...rules
+            .filter((other) => other !== rule && !other.declared && sameTable(other.child, child))
+            .map((other) => ({ ...other, matchFull: false })),
+        ]),
         enforced: false,
+        period: null,
         manyParents: !unique && !to.some((column) => column?.unique === true),
         indexed: child.indexes.some((index) => {
           const start = index.slice(0, rule.childColumns.length);
@@ -274,7 +293,7 @@ const sameOperators = (a: Column, b: Column) => a.operatorSchema === b.operatorS
 
 /** Why no value can go through a link: the decisions, or the tables themselves. */
 function whyBroken(
-  { childColumns, parentColumns }: LinkRule,
+  { childColumns, parentColumns, period }: UsableLink,
   child: Table,
   parent: Table,
   columns: SliceRules['columns'],
@@ -282,11 +301,13 @@ function whyBroken(
   for (const table of [child, parent]) {
     if (table.problem !== null) return `${nameOf(table)} can't be copied (${table.problem})`;
   }
-  const ends: [Table, readonly string[]][] = [
-    [child, childColumns],
-    [parent, parentColumns],
+  const ends: [Table, readonly string[], isPeriod: boolean][] = [
+    [child, childColumns, false],
+    [parent, parentColumns, false],
+    [child, period ? [period[0]] : [], true],
+    [parent, period ? [period[1]] : [], true],
   ];
-  for (const [table, names] of ends) {
+  for (const [table, names, isPeriod] of ends) {
     for (const name of names) {
       const column = table.columns.find((one) => one.name === name);
       if (!column) return `${nameOf(table)}.${name} is gone`;
@@ -302,6 +323,8 @@ function whyBroken(
       if (action.do === 'leave_out') return `${label} is left out`;
       // It is computed again in the copy, from columns that may be masked.
       if (action.do === 'computed') return `${label} is computed by PostgreSQL`;
+      // Two periods that move by a different number of days don't cover each other any more.
+      if (isPeriod && action.do === 'mask') return `the period ${label} isn't kept`;
     }
   }
   return null;

@@ -208,19 +208,18 @@ export class SourceRows implements RowReader {
     }
   }
 
-  async countFilled(link: ResolvedLink, children: readonly RowKey[]): Promise<number> {
+  async filled(link: ResolvedLink, children: readonly RowKey[]): Promise<number[]> {
     const { child } = this.#ends(link);
     const values = columnsOf(children, keyParts(child).length);
     const when = this.#when(link, values);
-    const [row] = await this.#rows(
-      sql`SELECT count(*)::text FROM ${this.#these(child, C)}
-          WHERE ${filled(ownColumns(link))}${when}`,
+    const rows = await this.#rows(
+      sql`SELECT k.n::text FROM ${this.#these(child, C)} WHERE ${filled(ownColumns(link))}${when}`,
       values,
     );
-    return Number(row?.[0] ?? 0);
+    return rows.map(([position]) => Number(position) - 1);
   }
 
-  async linkEnds(link: ResolvedLink, children: readonly RowKey[]): Promise<RowKey[][]> {
+  async linkEnds(link: ResolvedLink, children: readonly RowKey[]): Promise<Map<number, RowKey[]>> {
     const { child, parent } = this.#ends(link);
     const values = columnsOf(children, keyParts(child).length);
     const when = this.#when(link, values);
@@ -231,13 +230,14 @@ export class SourceRows implements RowReader {
       values,
       rowMode: 'array',
     });
-    const ends = new Map<string, RowKey[]>();
+    const ends = new Map<number, RowKey[]>();
     for (const [position, ...key] of rows.rows) {
-      const found = ends.get(position ?? '') ?? [];
+      const child = Number(position) - 1;
+      const found = ends.get(child) ?? [];
       if (key.every((part) => part !== null)) found.push(key);
-      ends.set(position ?? '', found);
+      ends.set(child, found);
     }
-    return [...ends.values()];
+    return ends;
   }
 
   /**

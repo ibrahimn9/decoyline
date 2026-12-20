@@ -14,6 +14,11 @@ export interface StructureScript {
   before: Step[];
   /** Keys, indexes, links and triggers: after them. */
   after: Step[];
+  /**
+   * Row-level security that applies to the owner too. After the leak check: before it, rows would
+   * be hidden from us.
+   */
+  last: Step[];
   /** Kinds of object that only `pg_dump` told us about. */
   refused: LeftOutObject[];
 }
@@ -43,5 +48,13 @@ export async function readStructureScript(
       const sql = rewrite(statement, { leftOut, isGone });
       return sql === null ? [] : [{ sql, label: labelOf(statement) }];
     });
-  return { before: await read('pre-data'), after: await read('post-data'), refused };
+  const before = await read('pre-data');
+  const after = await read('post-data');
+  const isLast = ({ sql }: Step) => /\sFORCE ROW LEVEL SECURITY\s*;?\s*$/.test(sql);
+  return {
+    before: before.filter((step) => !isLast(step)),
+    after: after.filter((step) => !isLast(step)),
+    last: [...before, ...after].filter(isLast),
+    refused,
+  };
 }

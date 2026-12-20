@@ -20,7 +20,7 @@ export const OBJECTS_ROLE = 'dl_objects';
 const LETTERS = 'abcdefghjkmnpqrstvwxyz23456789';
 
 /** Names of databases and accounts are visible to everyone on the server, so they say nothing. */
-export const randomName = (prefix: 'dl_m_' | 'dl_c_' | 'dl_u_' | 'dl_b_'): string =>
+export const randomName = (prefix: 'dl_m_' | 'dl_c_' | 'dl_u_'): string =>
   prefix + Array.from(randomBytes(10), (byte) => LETTERS[byte % LETTERS.length]).join('');
 
 /** How text is stored and sorted. A copy does it like the source. */
@@ -50,6 +50,9 @@ const codeOf = (error: unknown): string => {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? code : 'unknown';
 };
+
+/** The account that fills a master is found by its name, also after a crash. */
+export const builderOf = (master: string): string => master.replace(/^dl_m_/, 'dl_b_');
 
 export interface Builder {
   name: string;
@@ -109,7 +112,7 @@ export class CopiesServer {
     await this.#joinRole(OBJECTS_ROLE);
   }
 
-  /** Rights to hand over objects to a role, or from it. A superuser needs none. */
+  /** The rights of a role: to hand over its objects and end its sessions. A superuser has them. */
   async #joinRole(role: string): Promise<void> {
     await this.#query(sql`
       DO $$ BEGIN
@@ -158,13 +161,15 @@ export class CopiesServer {
    * an index, and must not have the rights of the worker's account.
    */
   async createBuilder(database: string): Promise<Builder> {
-    const name = randomName('dl_b_');
+    const name = builderOf(database);
     const password = randomBytes(24).toString('hex');
     const [role, db, objects] = [quoteIdent(name), quoteIdent(database), quoteIdent(OBJECTS_ROLE)];
     await this.#query(
       sql`CREATE ROLE ${role} LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE
           CONNECTION LIMIT 8 PASSWORD ${literal(await passwordVerifier(password))}`,
     );
+    // To be able to end its sessions, whatever they are doing.
+    await this.#joinRole(name);
     await this.#query(sql`GRANT ${objects} TO ${role}`);
     await this.#query(sql`GRANT CONNECT ON DATABASE ${db} TO ${role}`);
     await this.#query(sql`GRANT CREATE, TEMPORARY ON DATABASE ${db} TO ${objects}`);
@@ -178,6 +183,8 @@ export class CopiesServer {
     const client = await connect(this.#address(database, name, password));
     try {
       await client.query(sql`SET ROLE ${quoteIdent(OBJECTS_ROLE)}`);
+      // A policy must never hide a row from the leak check: PostgreSQL then refuses instead.
+      await client.query('SET row_security = off');
       await client.query('SET search_path = pg_catalog');
       await client.query(VALUE_FORMATS);
       return client;
@@ -188,7 +195,8 @@ export class CopiesServer {
   }
 
   /** Ends every session of the builder and removes its account. Also when it's gone already. */
-  async dropBuilder(database: string, name: string): Promise<void> {
+  async dropBuilder(database: string): Promise<void> {
+    const name = builderOf(database);
     const { rows } = await this.#query(sql`SELECT FROM pg_roles WHERE rolname = $1`, [name]);
     if (rows.length === 0) return;
     const role = quoteIdent(name);

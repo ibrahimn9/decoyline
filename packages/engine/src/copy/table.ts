@@ -6,8 +6,16 @@ import { from as copyFrom } from 'pg-copy-streams';
 
 import type { SourceRows } from './rows.ts';
 import { commonKeys, maskTable } from '../mask/index.ts';
-import type { Cell, JsonLosses, MaskSettings, TableMask, TableToMask } from '../mask/index.ts';
-import type { KeptRows } from '../slice/index.ts';
+import type {
+  Cell,
+  Collect,
+  JsonLosses,
+  MaskSettings,
+  TableMask,
+  TableToMask,
+} from '../mask/index.ts';
+import { staysFilled } from '../slice/index.ts';
+import type { KeptRows, ResolvedLink, RowKey } from '../slice/index.ts';
 import { joinSql, quoteIdent, sql } from '../sql/index.ts';
 import type { SqlText } from '../sql/index.ts';
 import { VALUE_FORMATS } from '../structure/index.ts';
@@ -34,6 +42,14 @@ export async function prepareTarget(target: pg.Client): Promise<void> {
   await target.query(VALUE_FORMATS);
 }
 
+/** A link that may point at a row outside the slice. It becomes empty there (BR-22). */
+export interface LinkToEmpty {
+  link: ResolvedLink;
+  /** Of the child. Enough to make the whole link point nowhere. */
+  columns: readonly string[];
+  parents: KeptRows;
+}
+
 export interface TableToCopy {
   /** Position of the table in the slice graph. */
   index: number;
@@ -41,6 +57,7 @@ export interface TableToCopy {
   kept: Pick<KeptRows, 'size' | 'slice'>;
   /** From the structure: a row can be much larger than a page. */
   longValues: boolean;
+  links: readonly LinkToEmpty[];
   /** Where the rows go. */
   into: SqlText;
 }
@@ -48,7 +65,18 @@ export interface TableToCopy {
 export interface CopiedTable {
   /** Read, masked and accepted by the copies server. */
   rows: number;
+  /** Links that became empty, because what they point at isn't in the slice. */
+  emptied: number;
   losses: ReadonlyMap<string, JsonLosses>;
+}
+
+export interface CopyTools {
+  maskKey: Buffer;
+  settings: MaskSettings;
+  collect?: Collect | undefined;
+  signal?: AbortSignal | undefined;
+  /** Told after each batch how many rows were read so far. */
+  onRows?: ((rows: number) => void) | undefined;
 }
 
 /**
@@ -58,14 +86,16 @@ export interface CopiedTable {
 export async function copyTable(
   source: SourceRows,
   target: pg.Client,
-  { index, table, kept, longValues, into }: TableToCopy,
-  { maskKey, settings }: { maskKey: Buffer; settings: MaskSettings },
+  wanted: TableToCopy,
+  { maskKey, settings, collect, signal, onRows }: CopyTools,
 ): Promise<CopiedTable> {
+  const { index, table, kept, into } = wanted;
   const mask = maskTable(
     table,
     maskKey,
     settings,
     await findCommonKeys(source, index, table, kept),
+    collect,
   );
   if (mask.write.length === 0) {
     await refusedSafely(table, () =>
@@ -73,40 +103,64 @@ export async function copyTable(
         kept.size,
       ]),
     );
-    return { rows: kept.size, losses: mask.losses };
+    return { rows: kept.size, emptied: 0, losses: mask.losses };
   }
   const columns = joinSql(mask.write.map(quoteIdent), sql`, `);
   const writer = copyFrom(sql`COPY ${into} (${columns}) FROM STDIN`);
-  await refusedSafely(table, () =>
-    pipeline(
-      Readable.from(maskedRows(source, index, kept, mask, longValues)),
-      target.query(writer),
-    ),
-  );
+  const done = { rows: 0, emptied: 0 };
+  const rows = maskedRows(source, wanted, mask, done, () => {
+    signal?.throwIfAborted();
+    onRows?.(done.rows);
+  });
+  await refusedSafely(table, () => pipeline(Readable.from(rows), target.query(writer)));
   if (writer.rowCount !== kept.size) {
     throw new CopyError(`${table.label}: the copies server has another number of rows`);
   }
-  return { rows: writer.rowCount, losses: mask.losses };
+  return { rows: writer.rowCount, emptied: done.emptied, losses: mask.losses };
 }
 
 /** Read only when the writer is ready for more, so memory stays flat. */
 async function* maskedRows(
   source: SourceRows,
-  index: number,
-  kept: TableToCopy['kept'],
+  { index, kept, longValues, links }: TableToCopy,
   mask: TableMask,
-  longValues: boolean,
+  done: { rows: number; emptied: number },
+  onBatch: () => void,
 ): AsyncGenerator<string> {
   const most = longValues ? BATCH.long : BATCH.most;
   let size = BATCH.first;
   for (let from = 0; from < kept.size;) {
-    const rows = await source.readRows(index, kept.slice(from, from + size), mask.read);
+    const keys = kept.slice(from, from + size);
+    const rows = await source.readRows(index, keys, mask.read);
+    const masked = mask.apply(rows);
+    for (const link of links) done.emptied += await emptyLink(source, link, keys, masked, mask);
     from += rows.length;
-    const text = mask.apply(rows).map(writeRow).join('');
+    done.rows = from;
+    const text = masked.map(writeRow).join('');
     const fitting = Math.floor((BATCH.characters * rows.length) / text.length);
     size = Math.max(1, Math.min(fitting, 4 * size, most));
     yield text;
+    onBatch();
   }
+}
+
+/** Empties the link in each of these rows that would point outside the slice. Counts them. */
+async function emptyLink(
+  source: SourceRows,
+  { link, columns, parents }: LinkToEmpty,
+  keys: readonly RowKey[],
+  rows: readonly Cell[][],
+  { write }: TableMask,
+): Promise<number> {
+  const outside =
+    link.mode === 'cut'
+      ? await source.filled(link, keys)
+      : [...(await source.linkEnds(link, keys))]
+          .filter(([, ends]) => !staysFilled(ends, parents))
+          .map(([row]) => row);
+  const places = columns.map((name) => write.indexOf(name)).filter((place) => place >= 0);
+  for (const row of outside) for (const place of places) (rows[row] ?? [])[place] = null;
+  return outside.length;
 }
 
 const SPECIAL = /[\\\n\r\t]/g;

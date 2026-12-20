@@ -20,7 +20,7 @@ export type { NotCopied } from './not-copied.ts';
 export { leaveOut, nameKey } from './leave-out.ts';
 export type { LeftOut, LeftOutObject, TableChange } from './leave-out.ts';
 export type { SchemaObjects } from './objects.ts';
-export { readStructure } from './read.ts';
+export { readFilledViews, readStructure } from './read.ts';
 export type { Check, Column, Link, Structure, Table, TableName } from './read.ts';
 export { sampleColumn } from './sample.ts';
 export type { Sample } from './sample.ts';

@@ -1,8 +1,8 @@
 import { withClient } from '@decoyline/testing';
 import type pg from 'pg';
 
-import { SourceRows } from '../src/copy/rows.ts';
-import { copyTable, prepareTarget } from '../src/copy/table.ts';
+import { SliceCopier } from '../src/copy/slice.ts';
+import { prepareTarget } from '../src/copy/table.ts';
 import type { CopiedTable } from '../src/copy/table.ts';
 import { discover } from '../src/discover.ts';
 import type { Discovery } from '../src/discover.ts';
@@ -38,7 +38,12 @@ export function maskEverything(
     tables: Discovery['tables'];
     links: readonly Pick<Link, 'child' | 'parent' | 'childColumns' | 'parentColumns'>[];
   },
-  kept: readonly string[] = ['attachments.subject_type', 'countries.code'],
+  kept: readonly string[] = [
+    'attachments.subject_type',
+    'countries.code',
+    'prices.valid',
+    'discounts.valid',
+  ],
 ) {
   const groups = groupColumns(
     links.flatMap(({ child, parent, childColumns, parentColumns }) =>
@@ -150,13 +155,10 @@ export async function copyMasked(
 
   await target.query(sql`CREATE SCHEMA ${quoteIdent(schema)}`);
   await prepareTarget(target);
-  const reader = new SourceRows(session, prepared.tables, { share: rules.share, seed: 0n });
-  const copied: CopiedTable[] = [];
   const places: SqlText[] = [];
   for (const [index, table] of masks.tables.entries()) {
     const origin = prepared.tables[index];
-    const kept = slice.kept[index];
-    if (!origin || !kept) continue;
+    if (!origin) continue;
     const into = qualified(schema, `t${index}`);
     places.push(into);
     await target.query(
@@ -170,15 +172,14 @@ export async function copyMasked(
     for (const { name } of empty) {
       await target.query(sql`ALTER TABLE ${into} ALTER COLUMN ${quoteIdent(name)} DROP NOT NULL`);
     }
-    copied.push(
-      await copyTable(
-        reader,
-        target,
-        { index, table, kept, longValues: origin.longValues, into },
-        { maskKey, settings },
-      ),
-    );
   }
+  const copier = new SliceCopier(
+    { prepared, slice, masks: masks.tables },
+    { maskKey, settings },
+    (_, index) => places[index] ?? sql``,
+  );
+  await copier.run({ session, target });
+  const copied = [...copier.copied].sort(([a], [b]) => a - b).map(([, table]) => table);
   return { structure, prepared, slice, copied, places };
 }
 

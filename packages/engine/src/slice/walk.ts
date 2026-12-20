@@ -17,10 +17,10 @@ export interface RowReader {
   childrenOf(link: ResolvedLink, parents: readonly RowKey[]): AsyncIterable<RowKey[]>;
   /** Every child with its parent, for a link without an index: the whole table, once. */
   allPairs(link: ResolvedLink): AsyncIterable<[child: RowKey, parent: RowKey][]>;
-  /** How many of these children have a value in their link. */
-  countFilled(link: ResolvedLink, children: readonly RowKey[]): Promise<number>;
-  /** For each of those children, the parents it points at. An empty list: it points nowhere. */
-  linkEnds(link: ResolvedLink, children: readonly RowKey[]): Promise<RowKey[][]>;
+  /** The positions in this list of the children that have a value in their link. */
+  filled(link: ResolvedLink, children: readonly RowKey[]): Promise<number[]>;
+  /** For each of those, the parents it points at. An empty list: it points nowhere. */
+  linkEnds(link: ResolvedLink, children: readonly RowKey[]): Promise<Map<number, RowKey[]>>;
 }
 
 export interface SliceLimits {
@@ -250,14 +250,14 @@ class Walk {
       for (let from = 0; from < children.size; from += this.#batch) {
         const batch = children.slice(from, from + this.#batch);
         if (link.mode === 'cut') {
-          const filled = await this.#reader.countFilled(link, batch);
-          counts.filled += filled;
-          counts.emptied += filled;
+          const filled = await this.#reader.filled(link, batch);
+          counts.filled += filled.length;
+          counts.emptied += filled.length;
           continue;
         }
         const ends = await this.#reader.linkEnds(link, batch);
-        counts.filled += ends.length;
-        counts.emptied += ends.filter((found) => !staysFilled(found, parents)).length;
+        counts.filled += ends.size;
+        for (const found of ends.values()) if (!staysFilled(found, parents)) counts.emptied += 1;
       }
     }
   }

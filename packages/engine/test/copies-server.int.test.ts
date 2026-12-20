@@ -1,0 +1,60 @@
+import { startCopiesServer, testedMajors, urlFor, withClient } from '@decoyline/testing';
+import type { TestCopies } from '@decoyline/testing';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { builderOf, CopiesServer, randomName, readLocale } from '../src/master/server.ts';
+import { removeMaster } from '../src/refresh.ts';
+
+describe.each(testedMajors())('the copies server on PostgreSQL %i', (major) => {
+  let copies: TestCopies;
+  let server: CopiesServer;
+
+  beforeAll(async () => {
+    copies = await startCopiesServer(major);
+    server = await CopiesServer.open(copies.workerUrl);
+    await server.prepare(major);
+  });
+  afterAll(async () => {
+    await server.close();
+    await copies.stop();
+  });
+
+  const admin = async (text: string) =>
+    withClient(copies.adminUrl, async (client) => {
+      return (await client.query<Record<string, unknown>>(text)).rows;
+    });
+
+  it('deletes a master while its builder is still working', async () => {
+    const name = randomName('dl_m_');
+    const locale = await withClient(copies.adminUrl, (client) => readLocale(client));
+    await server.createMaster(name, locale);
+    const client = await server.connectBuilder(name, await server.createBuilder(name));
+    const busy = client.query('SELECT pg_sleep(300)').catch((error: unknown) => error);
+    await removeMaster(server, name);
+    expect(await busy).toBeInstanceOf(Error);
+    await client.end().catch(() => undefined);
+    expect(
+      await admin(`SELECT datname FROM pg_database WHERE datname = '${name}'
+                   UNION ALL SELECT rolname FROM pg_roles WHERE rolname = '${builderOf(name)}'`),
+    ).toEqual([]);
+    // Once more: it was cut off, and somebody finishes it.
+    await removeMaster(server, name);
+  });
+
+  it('lets nobody but the builder into a master', async () => {
+    const name = randomName('dl_m_');
+    const locale = await withClient(copies.adminUrl, (client) => readLocale(client));
+    await server.createMaster(name, locale);
+    const builder = await server.createBuilder(name);
+    await admin(`CREATE ROLE stranger LOGIN PASSWORD 'x'`);
+    const as = (user: string, password: string, database: string) =>
+      withClient(urlFor(copies.adminUrl, { user, password, database }), (client) =>
+        client.query('SELECT 1'),
+      );
+    await expect(as('stranger', 'x', name)).rejects.toMatchObject({ code: '42501' });
+    await expect(as(builder.name, builder.password, 'postgres')).rejects.toMatchObject({
+      code: '42501',
+    });
+    await removeMaster(server, name);
+  });
+});

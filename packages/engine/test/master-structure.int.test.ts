@@ -69,7 +69,7 @@ describe.each(testedMajors())('the structure of a copy on PostgreSQL %i (ADR-023
         } finally {
           await client.end();
         }
-        await server.dropBuilder(name, builder.name);
+        await server.dropBuilder(name);
         const url = urlFor(copies.adminUrl, { database: name });
         const copy = await withClient(url, async (client) => {
           await client.query('SET search_path = pg_catalog');

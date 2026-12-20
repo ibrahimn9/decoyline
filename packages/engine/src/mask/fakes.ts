@@ -359,6 +359,31 @@ function streetOf(lists: Lists, language: Language, digest: Buffer): string {
   return lists.street(number, language === 'ar' ? `${kind} ${word}` : `${word} ${kind}`);
 }
 
+const FICTION = new RegExp(
+  `^(?:(?:0|33)(?:${[...FRENCH_FICTION.fixed, FRENCH_FICTION.mobile].map((root) => root.slice(1)).join('|')})|1?\\d{3}55501|${NOWHERE})`,
+);
+const DOCUMENTATION = /^(?:192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|2001:0?db8:)/;
+
+/**
+ * An original that belongs to nobody and that our own fakes can equal: a test card, the example
+ * account of a bank, a number for films. The leak check would find it everywhere.
+ */
+export function isReserved(kind: string, original: string): boolean {
+  const clean = original.replace(/[^\dA-Z]/gi, '').toUpperCase();
+  switch (kind) {
+    case 'card':
+      return TEST_CARDS.includes(clean);
+    case 'iban':
+      return EXAMPLE_IBANS.includes(clean);
+    case 'ip':
+      return DOCUMENTATION.test(original.trim().toLowerCase());
+    case 'phone':
+      return FICTION.test(clean.replace(/^00/, ''));
+    default:
+      return false;
+  }
+}
+
 const cardLength = (digits: string) =>
   digits.length >= 13 && digits.length <= 19 ? digits.length : 16;
 

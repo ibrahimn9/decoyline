@@ -414,7 +414,7 @@ describe.each(testedMajors())('slices of difficult structures on PostgreSQL %i',
   });
 
   it.runIf(major >= 18)('needs every row a link over a period touches', async () => {
-    expect(structure.links.filter(({ period }) => period)).toHaveLength(1);
+    expect(structure.links.filter(({ period }) => period !== null)).toHaveLength(1);
     const stays = { schema: 'periods', name: 'stays' };
     const result = await plan(address, stays, {}, { wholeTable: 0 });
     expect(rowsIn(result)).toMatchObject({ stays: 1, rooms: 2, owners: 2 });

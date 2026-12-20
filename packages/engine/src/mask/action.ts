@@ -5,6 +5,10 @@ export interface ColumnRule {
   options: Readonly<Record<string, unknown>>;
   /** The type the person saw. The decision holds for this type only (BR-11). */
   forType: string;
+  /** A person wrote why. The leak check then expects familiar patterns here (FR-CHK-03). */
+  explained?: boolean;
+  /** Kept, and may hold words that are also somebody's name: a person wrote why (BR-39). */
+  allowsNames?: boolean;
 }
 
 /** A column as the source has it now. */

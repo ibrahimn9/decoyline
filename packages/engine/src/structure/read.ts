@@ -62,8 +62,13 @@ export interface Link {
   parentColumns: string[];
   /** The link can be emptied. */
   nullable: boolean;
-  /** Over a period: a child row can point at several parents, and the period isn't listed here. */
-  period: boolean;
+  /** Either all of its columns are empty, or none. */
+  matchFull: boolean;
+  /**
+   * The columns with the period, of the child and of the parent, for a link over a period: a child
+   * row can point at several parents. They aren't in the lists above.
+   */
+  period: [child: string, parent: string] | null;
   /** PostgreSQL guarantees that the parent exists. */
   enforced: boolean;
   /** An index can find the child rows of a parent. */
@@ -167,7 +172,8 @@ SELECT a.attrelid::integer AS "tableId", a.attname::text AS name, a.atttypid::in
        (SELECT ARRAY[n.nspname::text, o.collname::text]
         FROM pg_collation o JOIN pg_namespace n ON n.oid = o.collnamespace
         WHERE o.oid = a.attcollation) AS collation,
-       NOT a.attnotnull AS nullable, a.attgenerated <> '' AS generated,
+       NOT (a.attnotnull OR (SELECT t.typnotnull FROM pg_type t WHERE t.oid = a.atttypid)) AS nullable,
+       a.attgenerated <> '' AS generated,
        EXISTS (SELECT FROM pg_index i
                WHERE i.indrelid = a.attrelid AND i.indisunique AND i.indisvalid
                  AND i.indnkeyatts = 1 AND i.indkey[0] = a.attnum AND i.indpred IS NULL) AS "unique"
@@ -198,11 +204,16 @@ LEFT JOIN pg_extension e ON e.oid = d.refobjid`;
  */
 const LINKS = `
 SELECT "childId", "parentId", "childColumns", "parentColumns", bool_and(nullable) AS nullable,
-       bool_or(period) AS period, bool_or(enforced) AS enforced, bool_and(indexed) AS indexed
+       bool_or("matchFull") AS "matchFull",
+       min(period) AS period, bool_or(enforced) AS enforced, bool_and(indexed) AS indexed
 FROM (SELECT
   coalesce(pg_partition_root(k.conrelid), k.conrelid)::oid::integer AS "childId",
   coalesce(pg_partition_root(k.confrelid), k.confrelid)::oid::integer AS "parentId",
-  x.period,
+  CASE WHEN x.period THEN ARRAY[
+    (SELECT attname::text FROM pg_attribute
+     WHERE attrelid = k.conrelid AND attnum = k.conkey[cardinality(k.conkey)]),
+    (SELECT attname::text FROM pg_attribute
+     WHERE attrelid = k.confrelid AND attnum = k.confkey[cardinality(k.confkey)])] END AS period,
   ARRAY(SELECT a.attname::text FROM unnest(x.child) WITH ORDINALITY AS key (number, position)
         JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = key.number
         ORDER BY key.position) AS "childColumns",
@@ -214,6 +225,7 @@ FROM (SELECT
                ELSE bool_or(NOT a.attnotnull) END
    FROM pg_attribute a
    WHERE a.attrelid = k.conrelid AND a.attnum = ANY (x.child)) AS nullable,
+  k.confmatchtype = 'f' AS "matchFull",
   -- A link of one partition says nothing about the rows of the others.
   k.convalidated AND coalesce((to_jsonb(k) ->> 'conenforced')::boolean, true)
     AND coalesce(pg_partition_root(k.conrelid), k.conrelid) = k.conrelid AS enforced,
@@ -320,6 +332,27 @@ export async function readStructure({ client, version }: SourceSession): Promise
     firstLabels,
     enums,
   };
+}
+
+/** Materialized views that have rows, with the types of their columns. */
+export async function readFilledViews(
+  client: pg.Client,
+): Promise<(TableName & { columns: { name: string; type: ColumnType }[] })[]> {
+  const types = new Map((await rows<TypeRow>(client, TYPES)).map((type) => [type.oid, type]));
+  const views = await rows<TableName & { id: number }>(
+    client,
+    `SELECT c.oid::integer AS id, n.nspname::text AS schema, c.relname::text AS name
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relkind = 'm' AND c.relispopulated ORDER BY 2, 3`,
+  );
+  const columns = await rows<ColumnRow>(client, COLUMNS, [views.map(({ id }) => id)]);
+  return views.map(({ id, schema, name }) => ({
+    schema,
+    name,
+    columns: columns
+      .filter(({ tableId }) => tableId === id)
+      .map((column) => ({ name: column.name, type: describeType(column.typeId, types) })),
+  }));
 }
 
 function firstLabelOf(oid: number, types: ReadonlyMap<number, TypeRow>): string | null {

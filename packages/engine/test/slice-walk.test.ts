@@ -103,13 +103,14 @@ class FakeReader implements RowReader {
     );
     return this.#chunks(pairs);
   }
-  async countFilled(one: ResolvedLink, children: readonly RowKey[]) {
-    return (await this.linkEnds(one, children)).length;
+  async filled(one: ResolvedLink, children: readonly RowKey[]) {
+    return [...(await this.linkEnds(one, children)).keys()];
   }
   linkEnds(one: ResolvedLink, children: readonly RowKey[]) {
     const ends = this.#ends(one);
+    const found = children.map((child) => (ends[row(child)] ?? []).map(key));
     return Promise.resolve(
-      children.map((child) => (ends[row(child)] ?? []).map(key)).filter((to) => to.length > 0),
+      new Map(found.map((to, i) => [i, to] as const).filter(([, to]) => to.length > 0)),
     );
   }
 }

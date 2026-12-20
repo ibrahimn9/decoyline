@@ -7,11 +7,18 @@ import { count, linkName, nameOf, prepareSlice, sameTable } from './prepare.ts';
 import type { Note, PreparedSlice, SliceRules } from './prepare.ts';
 import { SourceRows } from '../copy/rows.ts';
 import { deriveKey } from '../mask/index.ts';
-import type { MaskSettings } from '../mask/index.ts';
+import type { MaskSettings, TableToMask } from '../mask/index.ts';
 import { chooseRows, SliceTooLargeError } from '../slice/index.ts';
 import type { LinkMode, ResolvedLink, Slice, SliceGraph, SliceLimits } from '../slice/index.ts';
 import { readStructure } from '../structure/index.ts';
-import type { LeftOutObject, SourceSession, Table, TableName } from '../structure/index.ts';
+import type {
+  LeftOut,
+  LeftOutObject,
+  SourceSession,
+  Structure,
+  Table,
+  TableName,
+} from '../structure/index.ts';
 
 /** Why a table is in the slice. The last two say why it is not. */
 export type Reason = 'root' | 'follows' | 'needed' | 'whole' | 'nothing_needed' | 'not_copied';
@@ -100,11 +107,30 @@ export interface PlanOptions {
 }
 
 /** Counts a slice by really choosing it. Nothing is copied (FR-SLC-07). */
-export async function makePlan(
+export const makePlan = async (
   session: SourceSession,
   rules: SliceRules,
   options: PlanOptions,
-): Promise<Plan> {
+): Promise<Plan> => (await planCopy(session, rules, options)).plan;
+
+/** A plan with what a refresh needs to carry it out. */
+export interface PlannedCopy {
+  plan: Plan;
+  /** Null if the slice was too large or the root table can't be used. */
+  ready: {
+    structure: Structure;
+    leftOut: LeftOut;
+    prepared: PreparedSlice;
+    masks: readonly TableToMask[];
+    slice: Slice;
+  } | null;
+}
+
+export async function planCopy(
+  session: SourceSession,
+  rules: SliceRules,
+  options: PlanOptions,
+): Promise<PlannedCopy> {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
   const { structure, leftOut } = structureOfCopy(
     await readStructure(session),
@@ -124,7 +150,7 @@ export async function makePlan(
     leftOut: leftOut.report,
   };
   const prepared = prepareSlice(structure, rules);
-  if ('code' in prepared) return { ...plan, problems: [prepared] };
+  if ('code' in prepared) return { plan: { ...plan, problems: [prepared] }, ready: null };
   const { graph, tables, problems, warnings } = prepared;
 
   const masks = prepareMasks(prepared, structure, rules, leftOut);
@@ -148,7 +174,7 @@ export async function makePlan(
         (error.limit === 'rows' ? ', your limit.' : ', the most this server can hold in memory.') +
         (through === null ? '' : ` Most came through ${through}.`),
     });
-    return { ...plan, problems, warnings, mostRowsThrough: through };
+    return { plan: { ...plan, problems, warnings, mostRowsThrough: through }, ready: null };
   }
 
   const { slice, missing } = chosen;
@@ -176,7 +202,7 @@ export async function makePlan(
       message: `${nameOf(table)} has no path from ${nameOf(rules.root)} and more than ${count(limits.wholeTable)} rows. Only rows that others need are taken.`,
     });
   }
-  return {
+  const complete: Plan = {
     ...plan,
     rows: planned.reduce((sum, { rows }) => sum + rows, 0),
     problems,
@@ -202,6 +228,7 @@ export async function makePlan(
     }),
     mostRowsThrough: largest(graph, tables, slice),
   };
+  return { plan: complete, ready: { structure, leftOut, prepared, masks: masks.tables, slice } };
 }
 
 async function timeOf({ client }: SourceSession): Promise<string> {
