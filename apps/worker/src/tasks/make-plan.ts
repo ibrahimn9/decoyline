@@ -1,9 +1,7 @@
-import { failPlan, findSource, finishPlan, readSliceRules, startPlan } from '@decoyline/db';
-import type { StoredSliceRules } from '@decoyline/db';
-import { columnId, makePlan, objectRuleKey } from '@decoyline/engine/plan';
-import type { SliceRules } from '@decoyline/engine/plan';
-import { openRowKeys } from '@decoyline/runtime/secrets';
+import { failPlan, findSource, finishPlan, readRules, startPlan } from '@decoyline/db';
+import { makePlan } from '@decoyline/engine/plan';
 
+import { openRules } from '../rules.ts';
 import { describeFailure, limitsOf, maskSettingsOf, withOpenSource } from '../source.ts';
 import type { SourceContext } from '../source.ts';
 
@@ -24,14 +22,14 @@ export async function makePlanOf(
   }
   const log = context.logger.child({ source_id: sourceId, plan_id: planId });
   const source = await findSource(pool, sourceId);
-  const stored = await readSliceRules(pool, sourceId);
+  const stored = await readRules(pool, sourceId);
   // A deleted source takes its plans with it.
   if (!source || !stored) return;
   try {
     const rules = await openRules(context, sourceId, stored);
     const limits = { rows: stored.rowLimit, keys: limitsOf(source).keys };
     const plan = await withOpenSource(context, source, signal, (session, maskKey) =>
-      makePlan(session, rules, { maskKey, settings: maskSettingsOf(source), limits }),
+      makePlan(session, rules, { maskKey, settings: maskSettingsOf(stored), limits }),
     );
     await finishPlan(pool, planId, plan);
     const { rows, problems, warnings } = plan;
@@ -46,27 +44,4 @@ export async function makePlanOf(
     else log.warn({ code }, 'could not make the plan');
     await failPlan(pool, planId, message);
   }
-}
-
-async function openRules(
-  { keys }: SourceContext,
-  sourceId: string,
-  stored: StoredSliceRules,
-): Promise<SliceRules> {
-  const { rootTableId, root, share, sealedAlwaysInclude, columns, links, objects } = stored;
-  return {
-    root,
-    share,
-    alwaysInclude:
-      sealedAlwaysInclude === null
-        ? []
-        : await openRowKeys(keys, sealedAlwaysInclude, { sourceId, tableId: rootTableId }),
-    columns: new Map(
-      columns.map(({ schema, table, column, ...rule }) => [columnId(schema, table, column), rule]),
-    ),
-    links,
-    objects: new Map(
-      objects.map(({ kind, identity, ...rule }) => [objectRuleKey(kind, identity), rule]),
-    ),
-  };
 }

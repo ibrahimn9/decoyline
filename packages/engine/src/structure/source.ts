@@ -84,7 +84,7 @@ export async function withSource<T>(
   work: (session: SourceSession) => Promise<T>,
   { signal, snapshot }: SourceOptions = {},
 ): Promise<T> {
-  const client = new pg.Client({
+  const config: pg.ClientConfig = {
     host: address.host,
     port: address.port,
     database: address.database,
@@ -93,7 +93,8 @@ export async function withSource<T>(
     ssl: tlsOptions(address),
     connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
     application_name: 'decoyline',
-  });
+  };
+  const client = new pg.Client(config);
   // Without a listener, a connection lost between two queries would end the whole process. The
   // next query reports it.
   client.on('error', () => undefined);
@@ -105,12 +106,18 @@ export async function withSource<T>(
     throw connectionError(error, address);
   }
 
-  const stop = () => void client.end().catch(() => undefined);
+  let session: number | null = null;
+  const stop = () => {
+    // PostgreSQL finishes a query before it notices that nobody waits for it any more.
+    if (session !== null) void cancelQuery(config, session);
+    void client.end().catch(() => undefined);
+  };
   signal?.addEventListener('abort', stop, { once: true });
   try {
     signal?.throwIfAborted();
     await client.query(SESSION);
     await client.query(END_WITH_US).catch(() => undefined);
+    session = await readSession(client);
     const version = await readVersion(client);
     const problems = await findAccountProblems(client);
     if (problems.length > 0) {
@@ -130,6 +137,28 @@ export async function withSource<T>(
   } finally {
     signal?.removeEventListener('abort', stop);
     // Ending the connection also ends the transaction. There is nothing to commit.
+    await client.end().catch(() => undefined);
+  }
+}
+
+async function readSession(client: pg.Client): Promise<number | null> {
+  const { rows } = await client.query<{ id: number }>('SELECT pg_backend_pid() AS id');
+  return rows[0]?.id ?? null;
+}
+
+/**
+ * Ends what a session of ours is doing (FR-REF-04). An account may always do this to its own
+ * sessions. If there is no free connection, END_WITH_US ends it a few seconds later.
+ */
+async function cancelQuery(config: pg.ClientConfig, session: number): Promise<void> {
+  const client = new pg.Client(config);
+  client.on('error', () => undefined);
+  try {
+    await client.connect();
+    await client.query('SELECT pg_cancel_backend($1)', [session]);
+  } catch {
+    // Nobody waits for this, and there is nothing else to try.
+  } finally {
     await client.end().catch(() => undefined);
   }
 }

@@ -8,12 +8,28 @@ export type {
 } from './decisions.ts';
 export { saveDiscovery, saveReadingFailure } from './discovery.ts';
 export type { ReadingChanges, ReadingFailure } from './discovery.ts';
-export { requestSourceRead, runJobs } from './jobs.ts';
-export type { JobRunnerOptions } from './jobs.ts';
+export { requestSourceRead, runJobs, takeWorkerSeat, unlockJobs } from './jobs.ts';
+export type { JobRunnerOptions, SeatOptions } from './jobs.ts';
 export { MigrationError, migrate } from './migrate.ts';
 export type { MigrateOptions, MigrateResult } from './migrate.ts';
-export { failPlan, finishPlan, readSliceRules, startPlan } from './plans.ts';
-export type { StoredSliceRules } from './plans.ts';
+export { failPlan, finishPlan, startPlan } from './plans.ts';
+export {
+  cancelRefresh,
+  failRefresh,
+  finishRefresh,
+  giveUpRefreshes,
+  mastersInUse,
+  recordBeat,
+  recordPlan,
+  recordStep,
+  RequestError,
+  requestRefresh,
+  retireMasters,
+  startRefresh,
+} from './refreshes.ts';
+export type { RefreshEnd, RefreshRow, RequestErrorCode } from './refreshes.ts';
+export { readRules, readRuleVersion } from './rules.ts';
+export type { StoredRules } from './rules.ts';
 export { addLink, decideLink, removeLink, requestPlan, saveSlice } from './slices.ts';
 export type { LinkMode, NewLink, SliceDecision } from './slices.ts';
 export {

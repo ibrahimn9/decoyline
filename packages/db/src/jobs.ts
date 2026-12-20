@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises';
+
 import { Logger, run, runMigrations } from 'graphile-worker';
 import type { LogFunctionFactory, Runner, TaskList } from 'graphile-worker';
 import pg from 'pg';
@@ -67,6 +69,62 @@ export async function runJobs(options: JobRunnerOptions): Promise<Runner> {
       ? {}
       : { preset: { worker: { gracefulShutdownAbortTimeout: options.stopWithinMs } } }),
   });
+}
+
+/** Any number that nothing else of ours uses. */
+const SEAT = 5_318_008_025;
+
+export interface SeatOptions {
+  /** Called once if another worker has it. */
+  onWait: () => void;
+  /** The connection is lost: another worker may start now, so this one must stop. */
+  onLost: () => void;
+}
+
+/**
+ * One worker at a time (ADR-025). PostgreSQL gives the lock to one connection and takes it back
+ * when that connection ends, also when the process was killed. Answers how to give it up.
+ */
+export async function takeWorkerSeat(
+  pool: pg.Pool,
+  { onWait, onLost }: SeatOptions,
+): Promise<() => Promise<void>> {
+  const client = new pg.Client({ ...pool.options, keepAlive: true });
+  let isOurs = false;
+  const lost = () => {
+    if (!isOurs) return;
+    isOurs = false;
+    onLost();
+  };
+  client.on('error', lost);
+  client.on('end', lost);
+  await client.connect();
+  for (let attempt = 0; ; attempt += 1) {
+    const { rows } = await client.query<{ taken: boolean }>(
+      'SELECT pg_try_advisory_lock($1) AS taken',
+      [SEAT],
+    );
+    if (rows[0]?.taken) break;
+    if (attempt === 0) onWait();
+    await sleep(1_000);
+  }
+  isOurs = true;
+  return async () => {
+    isOurs = false;
+    await client.end().catch(() => undefined);
+  };
+}
+
+/**
+ * A worker that was killed leaves its jobs locked, for four hours. Only whoever has the seat may
+ * call this: then every lock is a dead worker's.
+ */
+export async function unlockJobs(pool: pg.Pool): Promise<void> {
+  await pool.query(
+    `SELECT graphile_worker.force_unlock_workers(ARRAY(
+       SELECT locked_by FROM graphile_worker._private_jobs WHERE locked_by IS NOT NULL
+       UNION SELECT locked_by FROM graphile_worker._private_job_queues WHERE locked_by IS NOT NULL))`,
+  );
 }
 
 /** Asks the worker to read a source. Asking twice before it starts is one reading. */

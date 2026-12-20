@@ -15,7 +15,9 @@ import {
   canariesFor,
   DEFAULT_MAJOR,
   searchDatabase,
+  PG_TOOLS,
   searchText,
+  startCopiesServer,
   startPostgres,
   startSampleSource,
   urlFor,
@@ -334,8 +336,9 @@ function requireExit(name: string, { exitCode, output }: Run): string {
   return output;
 }
 
-const [source, meta, secrets] = await Promise.all([
+const [source, copies, meta, secrets] = await Promise.all([
   startSampleSource(),
+  startCopiesServer(),
   startPostgres({ database: 'decoyline' }),
   mkdtemp(join(tmpdir(), 'decoyline-leak-check-')),
 ]);
@@ -379,6 +382,9 @@ try {
     {
       DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_worker', password: passwords.worker }),
       SEAL_PRIVATE_KEY_FILE: keyFile,
+      COPIES_URL: copies.workerUrl,
+      COPIES_DISK_GB: '100',
+      PG_TOOLS_DIR: PG_TOOLS,
       LOG_LEVEL: 'trace',
     },
     async () => {
@@ -434,5 +440,5 @@ try {
   say(`\nleak:check FAILED: ${error instanceof Error ? error.message : 'unknown error'}`);
   process.exitCode = 1;
 } finally {
-  await Promise.all([source.stop(), meta.stop(), rm(secrets, { recursive: true })]);
+  await Promise.all([source.stop(), copies.stop(), meta.stop(), rm(secrets, { recursive: true })]);
 }

@@ -5,7 +5,7 @@ const port = z.coerce.number().int().min(1).max(65_535);
 
 /**
  * The settings of tech spec §4 that something uses today. The others are added with the code
- * that reads them: SEAL_PUBLIC_KEY with the API's sources (M6), COPIES_* with copies (M5).
+ * that reads them: SEAL_PUBLIC_KEY and COPIES_PUBLIC_* with the API (M6).
  */
 const fields = {
   DATABASE_URL: postgresUrl,
@@ -13,6 +13,9 @@ const fields = {
   DATABASE_API_PASSWORD: z.string().min(1),
   DATABASE_WORKER_PASSWORD: z.string().min(1),
   SEAL_PRIVATE_KEY_FILE: z.string().min(1),
+  COPIES_URL: postgresUrl,
+  COPIES_DISK_GB: z.coerce.number().positive(),
+  PG_TOOLS_DIR: z.string().min(1).default('/usr/lib/postgresql'),
   PORT: port,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 } as const;

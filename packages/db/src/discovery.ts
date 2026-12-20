@@ -193,21 +193,23 @@ async function resetDecisions(client: pg.ClientBase, sourceId: string): Promise<
     `WITH changed AS (
        UPDATE column_rules r
        SET state = 'needs_review', mask_kind = NULL, options = '{}', for_type = c.type_name,
-           reason = NULL, decided_by = NULL, decided_at = NULL
+           reason = NULL, name_hits_reason = NULL, decided_by = NULL, decided_at = NULL
        FROM source_columns c JOIN source_tables t ON t.id = c.table_id
        WHERE c.id = r.column_id AND t.source_id = $1 AND c.gone_at IS NULL
          AND (r.for_type <> c.type_name
               OR (r.state IN ('kept', 'masked') AND (c.generated OR c.problem IS NOT NULL)))
        RETURNING c.id, t.schema_name, t.table_name, c.column_name,
                  old.state AS old_state, old.mask_kind AS old_kind, old.options AS old_options,
-                 old.reason AS old_reason, old.for_type AS old_type, new.for_type AS new_type
+                 old.reason AS old_reason, old.name_hits_reason AS old_names,
+                 old.for_type AS old_type, new.for_type AS new_type
      )
      INSERT INTO history (source_id, action, subject, details)
      SELECT $1, 'column.needs_review',
             concat_ws('.', schema_name, table_name, column_name),
             jsonb_build_object('column_id', id, 'why', 'type_changed',
               'from', jsonb_build_object('state', old_state, 'mask_kind', old_kind,
-                'options', old_options, 'reason', old_reason, 'for_type', old_type),
+                'options', old_options, 'reason', old_reason,
+                'name_hits_reason', old_names, 'for_type', old_type),
               'to', jsonb_build_object('state', 'needs_review', 'mask_kind', NULL,
                 'options', '{}'::jsonb, 'reason', NULL, 'for_type', new_type))
      FROM changed WHERE old_state <> 'needs_review'`,

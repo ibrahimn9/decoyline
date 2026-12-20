@@ -5,14 +5,19 @@
   "type": "module",
   "description": "The copy engine: structure, detect, slice, mask, copy, check. No framework.",
   "exports": {
+    "./check": "./src/check/index.ts",
+    "./copies": "./src/master/server.ts",
     "./detect": "./src/detect/index.ts",
     "./discover": "./src/discover.ts",
     "./mask": "./src/mask/index.ts",
     "./masks": "./src/mask/catalog.ts",
     "./plan": "./src/plan/index.ts",
+    "./refresh": "./src/refresh.ts",
     "./slice": "./src/slice/index.ts",
     "./sql": "./src/sql/index.ts",
-    "./structure": "./src/structure/index.ts"
+    "./structure": "./src/structure/index.ts",
+    "./test/address": "./test/support.ts",
+    "./test/masks": "./test/mask-support.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

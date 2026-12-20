@@ -52,8 +52,8 @@ const EXPECTED: Record<string, [api: string, worker: string]> = {
   people: ['SIU', 's'],
   plans: ['S', 'Su'],
   refresh_tables: ['S', 'SIU'],
-  refreshes: ['Si', 'SIU'],
-  rule_versions: ['SI', 'SI'],
+  refreshes: ['S', 'SU'],
+  rule_versions: ['s', 'S'],
   schema_migrations: ['', ''],
   sessions: ['SIUD', ''],
   slice_rules: ['sIU', 'S'],
@@ -112,6 +112,7 @@ describe("the two accounts' rights (LLD 1)", () => {
           'decoyline_api',
           [
             'copies.password_verifier',
+            'rule_versions.sealed_always_include',
             'slice_rules.sealed_always_include',
             'sources.sealed_mask_key',
             'sources.sealed_password',
@@ -161,8 +162,12 @@ describe("the two accounts' rights (LLD 1)", () => {
       expect(rows).toEqual([
         { account: 'decoyline_api', name: 'request_mask_key(uuid)' },
         { account: 'decoyline_api', name: 'request_plan(uuid)' },
+        { account: 'decoyline_api', name: 'request_refresh(uuid,uuid)' },
+        { account: 'decoyline_api', name: 'request_refresh_cancel(uuid)' },
         { account: 'decoyline_api', name: 'request_source_read(uuid)' },
+        { account: 'decoyline_worker', name: 'current_rules(uuid)' },
         { account: 'decoyline_worker', name: 'request_plan(uuid)' },
+        { account: 'decoyline_worker', name: 'request_refresh(uuid,uuid)' },
         { account: 'decoyline_worker', name: 'request_source_read(uuid)' },
       ]);
       await admin.query('SET ROLE decoyline_api');
@@ -225,11 +230,13 @@ describe("the two accounts' rights (LLD 1)", () => {
     ).toBe(REFUSED);
     expect(await asApi("UPDATE copies SET state = 'ready'")).toBe(REFUSED);
     expect(await asApi('SELECT password_verifier FROM copies')).toBe(REFUSED);
+    // Not even one that waits: it would have no job, and block the source.
     expect(
       await asApi(
         `INSERT INTO refreshes (source_id, rules_version) SELECT source_id, version ${from}`,
       ),
-    ).toBeUndefined();
+    ).toBe(REFUSED);
+    expect(await asApi('SELECT request_refresh(id, NULL) FROM sources')).toBe('P0002');
   });
 
   it("don't let the worker decide about a new column (BR-10)", async () => {

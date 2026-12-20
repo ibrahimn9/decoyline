@@ -14,16 +14,34 @@ const keys = await readSealKeys(settings.SEAL_PRIVATE_KEY_FILE).catch((error: un
   process.exit(1);
 });
 const pool = connectPool(settings.DATABASE_URL, {
-  max: 6,
+  max: 12,
   onIdleError: (error) => {
     logger.warn({ err: error }, 'lost a connection to our database');
   },
 });
 
-const runner = await startWorker({ pool, keys, logger, now: () => new Date() });
+const worker = await startWorker(
+  {
+    pool,
+    keys,
+    logger,
+    now: () => new Date(),
+    copiesUrl: settings.COPIES_URL,
+    diskBytes: settings.COPIES_DISK_GB * 1_000_000_000,
+    toolsDirectory: settings.PG_TOOLS_DIR,
+  },
+  {
+    onLost: () => {
+      // Another worker may start now, and two would undo each other's work. The container
+      // platform starts this one again.
+      logger.fatal('lost the connection that makes this the only worker');
+      process.exit(1);
+    },
+  },
+);
 logger.info('worker started');
 
 stopOnSignal(logger, async () => {
-  await runner.stop();
+  await worker.stop();
   await pool.end();
 });

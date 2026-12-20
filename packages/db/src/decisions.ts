@@ -6,6 +6,7 @@ import { inTransaction } from './transaction.ts';
 export type DecisionErrorCode =
   | 'not_found'
   | 'reason_required'
+  | 'names_only_in_kept'
   | 'mask_kind_required'
   | 'mask_does_not_fit'
   | 'mask_options_refused'
@@ -42,6 +43,8 @@ export interface ColumnDecision {
   maskKind?: string | null;
   options?: Record<string, unknown>;
   reason?: string | null;
+  /** Only of a kept column: why words that are also somebody's name may be in it (BR-39). */
+  nameHitsReason?: string | null;
 }
 
 interface ColumnRow {
@@ -61,6 +64,8 @@ interface StoredRule {
   mask_kind: string | null;
   options: Record<string, unknown>;
   reason: string | null;
+  /** Not in entries of before this could be decided. */
+  name_hits_reason?: string | null;
   for_type: string;
 }
 
@@ -110,6 +115,7 @@ export async function undoColumnDecision(
         maskKind: before.mask_kind,
         options: before.options,
         reason: before.reason,
+        nameHitsReason: before.name_hits_reason ?? null,
       },
     ]);
   });
@@ -125,7 +131,8 @@ async function lockColumns(
     `SELECT c.id, concat_ws('.', t.schema_name, t.table_name, c.column_name) AS label,
             c.type_name AS "typeName", c.problem, c.generated, c.suggested, c.masks,
             jsonb_build_object('state', r.state, 'mask_kind', r.mask_kind, 'options', r.options,
-                               'reason', r.reason, 'for_type', r.for_type) AS rule
+                               'reason', r.reason, 'name_hits_reason', r.name_hits_reason,
+                               'for_type', r.for_type) AS rule
      FROM column_rules r
      JOIN source_columns c ON c.id = r.column_id JOIN source_tables t ON t.id = c.table_id
      WHERE t.source_id = $1 AND c.id = ANY ($2::uuid[]) AND c.gone_at IS NULL
@@ -189,6 +196,12 @@ async function saveDecisions(
     (d, column) => d.state === 'kept' && column?.suggested !== 'plain' && !d.reason?.trim(),
   );
 
+  refuse(
+    'names_only_in_kept',
+    'Names can only be allowed in a column that is kept.',
+    (d) => d.state !== 'kept' && Boolean(d.nameHitsReason?.trim()),
+  );
+
   for (const decision of decisions) {
     const column = columns.get(decision.columnId);
     if (!column) continue;
@@ -197,11 +210,13 @@ async function saveDecisions(
       mask_kind: decision.maskKind ?? null,
       options: decision.state === 'masked' ? (decision.options ?? {}) : {},
       reason: decision.reason?.trim() ?? null,
+      name_hits_reason: decision.nameHitsReason?.trim() || null,
       for_type: decision.forType,
     };
     await client.query(
       `UPDATE column_rules
        SET state = $2::column_state, mask_kind = $3, options = $4, reason = $5, for_type = $6,
+           name_hits_reason = $8,
            decided_by = CASE WHEN $2 = 'needs_review' THEN NULL ELSE $7::uuid END,
            decided_at = CASE WHEN $2 = 'needs_review' THEN NULL ELSE now() END
        WHERE column_id = $1`,
@@ -213,6 +228,7 @@ async function saveDecisions(
         to.reason,
         to.for_type,
         personId,
+        to.name_hits_reason,
       ],
     );
     await client.query(

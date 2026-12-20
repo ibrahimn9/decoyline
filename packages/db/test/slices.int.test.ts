@@ -9,7 +9,7 @@ import {
   failPlan,
   finishPlan,
   migrate,
-  readSliceRules,
+  readRules,
   removeLink,
   requestPlan,
   saveDiscovery,
@@ -156,7 +156,7 @@ describe('the rows a slice starts from (FR-SLC-01, FR-SLC-02)', () => {
   it('are saved with who chose them, and the keys stay sealed', async () => {
     await slice({ alwaysInclude: { sealed: Buffer.from('sealed'), count: 3 } });
     await slice({ share: 0.25 });
-    const rules = await readSliceRules(worker, by.sourceId);
+    const rules = await readRules(worker, by.sourceId);
     expect(rules).toMatchObject({
       root: { schema: 'public', name: 'users' },
       rootTableId: id('users'),
@@ -172,6 +172,8 @@ describe('the rows a slice starts from (FR-SLC-01, FR-SLC-02)', () => {
       maskKind: null,
       options: {},
       forType: 'bigint',
+      explained: false,
+      allowsNames: false,
     });
     const before = { root: 'public.users', share: 2, row_limit: 1000, always_include: 3 };
     expect((await history()).at(-1)).toEqual({
@@ -188,10 +190,10 @@ describe('the rows a slice starts from (FR-SLC-01, FR-SLC-02)', () => {
     const alwaysInclude = { sealed: Buffer.from('sealed'), count: 3 };
     await slice({ alwaysInclude });
     await slice({ rootTableId: id('orders') });
-    expect((await readSliceRules(worker, by.sourceId))?.sealedAlwaysInclude).toBeNull();
+    expect((await readRules(worker, by.sourceId))?.sealedAlwaysInclude).toBeNull();
     await slice({ alwaysInclude });
     await slice({ alwaysInclude: null });
-    expect((await readSliceRules(worker, by.sourceId))?.sealedAlwaysInclude).toBeNull();
+    expect((await readRules(worker, by.sourceId))?.sealedAlwaysInclude).toBeNull();
   });
 
   it('must make sense', async () => {
@@ -226,7 +228,7 @@ describe('links (FR-SLC-05, FR-SLC-06)', () => {
     });
     await slice();
     await decideLink(api, by, order, 'required');
-    const links = (await readSliceRules(worker, by.sourceId))?.links;
+    const links = (await readRules(worker, by.sourceId))?.links;
     expect(links).toMatchObject([
       {
         child: { schema: 'public', name: 'files' },
@@ -239,7 +241,7 @@ describe('links (FR-SLC-05, FR-SLC-06)', () => {
       { parent: { name: 'users' }, declared: false, mode: null },
     ]);
     await removeLink(api, by, user);
-    expect((await readSliceRules(worker, by.sourceId))?.links).toHaveLength(1);
+    expect((await readRules(worker, by.sourceId))?.links).toHaveLength(1);
     expect((await history()).map(({ action, subject }) => [action, subject])).toEqual([
       ['link.added', 'public.files (subject_id) to public.orders'],
       ['link.added', 'public.files (subject_id) to public.users'],
@@ -266,8 +268,7 @@ describe('links (FR-SLC-05, FR-SLC-06)', () => {
   it('can be cut only if they can be empty (BR-23), and go back to their default', async () => {
     await slice();
     await decideLink(api, by, id('referred_by'), 'cut');
-    const modes = async () =>
-      (await readSliceRules(worker, by.sourceId))?.links.map(({ mode }) => mode);
+    const modes = async () => (await readRules(worker, by.sourceId))?.links.map(({ mode }) => mode);
     expect(await modes()).toEqual(['cut']);
     await decideLink(api, by, id('referred_by'), null);
     expect(await modes()).toEqual([]);
@@ -335,6 +336,7 @@ describe('a plan (FR-SLC-07)', () => {
       root: { schema: 'public', name: 'users' },
       share: 2,
       rows: 0,
+      bytes: 0,
       problems: [],
       warnings: [],
       tables: [],

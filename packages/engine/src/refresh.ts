@@ -2,16 +2,22 @@ import type pg from 'pg';
 
 import { checkMaster, Fingerprints } from './check/index.ts';
 import type { LeakReport } from './check/index.ts';
+import { TooManyOriginalsError } from './check/index.ts';
 import { SliceCopier } from './copy/slice.ts';
+import { CopyError } from './copy/table.ts';
 import type { CopiedTable } from './copy/table.ts';
+import { InvalidMaskError } from './mask/catalog.ts';
+import { MaskError } from './mask/error.ts';
 import type { MaskSettings } from './mask/index.ts';
 import { analyze, fillViews, moveSequences, relaxEmpty, restoreRequired } from './master/build.ts';
 import type { MasterPlan } from './master/build.ts';
 import { runSteps } from './master/script.ts';
-import { readLocale } from './master/server.ts';
+import { UnreadableSqlError } from './master/statements.ts';
+import { CopiesError, readLocale } from './master/server.ts';
 import type { Builder, CopiesServer } from './master/server.ts';
 import { readStructureScript } from './master/structure.ts';
 import type { StructureScript } from './master/structure.ts';
+import { ToolError } from './master/tools.ts';
 import { planCopy } from './plan/index.ts';
 import type { Plan, PlannedCopy, SliceRules } from './plan/index.ts';
 import type { SliceLimits } from './slice/index.ts';
@@ -104,6 +110,26 @@ export async function refreshMaster(
 export async function removeMaster(server: CopiesServer, master: string): Promise<void> {
   await server.dropDatabase(master);
   await server.dropBuilder(master);
+}
+
+/** Errors whose text is ours: it names steps, tables and columns, never a value (FR-REF-07). */
+const OURS = [
+  CopiesError,
+  CopyError,
+  InvalidMaskError,
+  MaskError,
+  RefreshBlockedError,
+  SourceError,
+  ToolError,
+  TooManyOriginalsError,
+  UnreadableSqlError,
+];
+
+/** What can be shown of an error. Null if it isn't one of ours, so it may quote a value. */
+export function messageOf(error: unknown): string | null {
+  if (!OURS.some((kind) => error instanceof kind)) return null;
+  const { message } = error as Error;
+  return message.endsWith('.') ? message : `${message}.`;
 }
 
 type Ready = NonNullable<PlannedCopy['ready']>;

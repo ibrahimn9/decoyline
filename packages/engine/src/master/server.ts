@@ -53,6 +53,7 @@ const codeOf = (error: unknown): string => {
 
 /** The account that fills a master is found by its name, also after a crash. */
 export const builderOf = (master: string): string => master.replace(/^dl_m_/, 'dl_b_');
+export const masterOf = (builder: string): string => builder.replace(/^dl_b_/, 'dl_m_');
 
 export interface Builder {
   name: string;
@@ -229,6 +230,26 @@ export class CopiesServer {
       sql`ALTER DATABASE ${database} WITH ALLOW_CONNECTIONS false IS_TEMPLATE false`,
     );
     await this.#query(sql`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+  }
+
+  /** Every master, copy and account of ours that is here, whatever our own database says. */
+  async leftovers(): Promise<{ databases: string[]; accounts: string[] }> {
+    const { rows } = await this.#query<{ databases: string[]; accounts: string[] }>(
+      sql`SELECT ARRAY(SELECT datname::text FROM pg_database
+                       WHERE datname ~ '^dl_[mc]_' ORDER BY 1) AS databases,
+                 ARRAY(SELECT rolname::text FROM pg_roles
+                       WHERE rolname ~ '^dl_[bu]_' ORDER BY 1) AS accounts`,
+    );
+    return rows[0] ?? { databases: [], accounts: [] };
+  }
+
+  /** Bytes of all masters and copies. PostgreSQL can't say how much room the disk has. */
+  async usedBytes(): Promise<number> {
+    const { rows } = await this.#query<{ size: number }>(
+      sql`SELECT coalesce(sum(pg_database_size(oid)), 0)::float8 AS size
+          FROM pg_database WHERE datname ~ '^dl_[mc]_'`,
+    );
+    return rows[0]?.size ?? 0;
   }
 
   async sizeOf(name: string): Promise<number> {

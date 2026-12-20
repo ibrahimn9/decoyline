@@ -1,12 +1,15 @@
 import { keepFirstMaskKey } from '@decoyline/db';
-import type { Pool, ReadingFailure, SourceRow } from '@decoyline/db';
+import type { Pool, ReadingFailure, SourceRow, StoredRules } from '@decoyline/db';
 import { LANGUAGES } from '@decoyline/engine/mask';
 import type { MaskSettings } from '@decoyline/engine/mask';
+import { messageOf } from '@decoyline/engine/refresh';
 import { SourceError, withSource } from '@decoyline/engine/structure';
-import type { SourceSession } from '@decoyline/engine/structure';
+import type { SourceAddress, SourceSession } from '@decoyline/engine/structure';
 import type { Logger } from '@decoyline/runtime';
 import { createMaskKey, openMaskKey, openPassword, SecretError } from '@decoyline/runtime/secrets';
 import type { SealKeys } from '@decoyline/runtime/secrets';
+
+import { NoRoomError } from './room.ts';
 
 /** What every job that touches a source needs. */
 export interface SourceContext {
@@ -25,6 +28,9 @@ const MINUTES = { usual: 60, most: 24 * 60 };
 /** Each key takes 20 bytes or more (LLD 3 §4). */
 const KEYS = { usual: 20_000_000, most: 500_000_000 };
 
+const CONNECTIONS = { usual: 4, most: 16 };
+const FINGERPRINTS = { usual: 50_000_000, most: 200_000_000 };
+
 const limit = (value: unknown, { usual, most }: { usual: number; most: number }): number =>
   typeof value === 'number' && value > 0 ? Math.min(value, most) : usual;
 
@@ -32,50 +38,65 @@ const limit = (value: unknown, { usual, most }: { usual: number; most: number })
 export const limitsOf = ({ settings }: Pick<SourceRow, 'settings'>) => ({
   minutes: limit(settings.minutes, MINUTES),
   keys: Math.ceil(limit(settings.keys, KEYS)),
+  connections: Math.ceil(limit(settings.connections, CONNECTIONS)),
+  fingerprints: Math.ceil(limit(settings.fingerprints, FINGERPRINTS)),
 });
 
 /** Language and country of the fakes. Without a country, no phone number can be dialled (BR-33). */
-export function maskSettingsOf({ settings }: Pick<SourceRow, 'settings'>): MaskSettings {
-  const { language, country } = settings;
+export function maskSettingsOf({
+  language,
+  country,
+}: Pick<StoredRules, 'language' | 'country'>): MaskSettings {
   return {
     language: LANGUAGES.find((one) => one === language) ?? 'en',
     country: typeof country === 'string' && /^[A-Z]{2}$/.test(country) ? country : null,
   };
 }
 
+/** Opens the secrets of a source. They stay in this process. */
+export async function openSource(
+  { pool, keys }: SourceContext,
+  source: SourceRow,
+): Promise<{ address: SourceAddress; maskKey: Buffer }> {
+  const password = await openPassword(keys, source.sealedPassword, source);
+  const maskKey = await maskKeyOf(pool, keys, source);
+  const { host, port, database, username, tlsMode, tlsAuthority } = source;
+  return {
+    address: {
+      host,
+      port,
+      database,
+      user: username,
+      password,
+      tls: tlsMode,
+      ...(tlsAuthority === null ? {} : { authority: tlsAuthority }),
+    },
+    maskKey,
+  };
+}
+
 /** Opens the source's secrets and runs `work` in one read-only snapshot, for a limited time. */
 export async function withOpenSource<T>(
-  { pool, keys }: SourceContext,
+  context: SourceContext,
   source: SourceRow,
   signal: AbortSignal | undefined,
   work: (session: SourceSession, maskKey: Buffer) => Promise<T>,
 ): Promise<T> {
-  const password = await openPassword(keys, source.sealedPassword, source);
-  const maskKey = await maskKeyOf(pool, keys, source);
-  const { host, port, database, username, tlsMode, tlsAuthority } = source;
+  const { address, maskKey } = await openSource(context, source);
   const { minutes } = limitsOf(source);
   const tooLong = AbortSignal.timeout(minutes * 60_000);
   try {
-    return await withSource(
-      {
-        host,
-        port,
-        database,
-        user: username,
-        password,
-        tls: tlsMode,
-        ...(tlsAuthority === null ? {} : { authority: tlsAuthority }),
-      },
-      (session) => work(session, maskKey),
-      { signal: signal ? AbortSignal.any([signal, tooLong]) : tooLong },
-    );
+    return await withSource(address, (session) => work(session, maskKey), {
+      signal: signal ? AbortSignal.any([signal, tooLong]) : tooLong,
+    });
   } catch (error) {
     if (!tooLong.aborted || signal?.aborted) throw error;
-    throw new TooLongError(`Stopped after ${minutes} minutes, to protect the source`, {
-      cause: error,
-    });
+    throw tooLongFor(minutes, error);
   }
 }
+
+export const tooLongFor = (minutes: number, cause: unknown) =>
+  new TooLongError(`Stopped after ${minutes} minutes, to protect the source`, { cause });
 
 async function maskKeyOf(pool: Pool, keys: SealKeys, source: SourceRow): Promise<Buffer> {
   const sealed =
@@ -95,6 +116,10 @@ export function describeFailure(error: unknown): ReadingFailure {
   if (error instanceof TooLongError) {
     return { code: 'too_long', message: `${error.message}.`, problems: [] };
   }
+  if (error instanceof NoRoomError)
+    return { code: 'no_room', message: error.message, problems: [] };
+  const ours = messageOf(error);
+  if (ours !== null) return { code: 'refresh_failed', message: ours, problems: [] };
   const message = 'Something went wrong in Decoyline. The worker’s log says more.';
   return { code: 'internal', message, problems: [] };
 }

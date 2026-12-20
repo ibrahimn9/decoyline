@@ -54,6 +54,8 @@ export interface Plan {
   root: TableName;
   share: number;
   rows: number;
+  /** About how much room the copy needs, from the size of the tables. */
+  bytes: number;
   /** A refresh can't work until each of these is solved. */
   problems: Note[];
   warnings: Note[];
@@ -142,6 +144,7 @@ export async function planCopy(
     root: rules.root,
     share: rules.share,
     rows: 0,
+    bytes: 0,
     problems: [],
     warnings: [],
     tables: [],
@@ -205,6 +208,7 @@ export async function planCopy(
   const complete: Plan = {
     ...plan,
     rows: planned.reduce((sum, { rows }) => sum + rows, 0),
+    bytes: sizeOf(tables, slice),
     problems,
     warnings,
     tables: planned,
@@ -231,9 +235,25 @@ export async function planCopy(
   return { plan: complete, ready: { structure, leftOut, prepared, masks: masks.tables, slice } };
 }
 
+/** Every database has the catalogs, whatever is in it. */
+const EMPTY_DATABASE = 8_000_000;
+/** Rows, their indexes and what PostgreSQL needs while it builds them. */
+const WITH_INDEXES = 2;
+
+/** An estimate: rows of the slice are taken to be as large as the others of their table. */
+function sizeOf(tables: readonly Table[], { kept }: Slice): number {
+  const rows = tables.reduce((sum, { rowEstimate, sizeBytes }, index) => {
+    const count = kept[index]?.size ?? 0;
+    return sum + (count * sizeBytes) / Math.max(1, rowEstimate, count);
+  }, 0);
+  return Math.round(EMPTY_DATABASE + WITH_INDEXES * rows);
+}
+
 async function timeOf({ client }: SourceSession): Promise<string> {
   const { rows } = await client.query<{ now: string }>(
-    `SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS now`,
+    // What a replica shows is as old as the last change that reached it (BR-40).
+    `SELECT to_char(coalesce(CASE WHEN pg_is_in_recovery() THEN pg_last_xact_replay_timestamp() END,
+                             now()) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS now`,
   );
   return rows[0]?.now ?? '';
 }
