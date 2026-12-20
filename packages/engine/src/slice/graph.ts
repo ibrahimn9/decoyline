@@ -20,6 +20,8 @@ export interface SliceLink {
   parentColumns: readonly string[];
   /** It can be emptied. */
   nullable: boolean;
+  /** PostgreSQL guarantees that the parent exists. */
+  enforced: boolean;
   /** A child row can point at several parents, as a link over a period does. It needs them all. */
   manyParents: boolean;
   /** An index can find the child rows of a parent. */
@@ -42,6 +44,8 @@ export interface SliceGraph {
   links: readonly ResolvedLink[];
   /** By table: a path of follow links leads to it from the root. */
   reached: readonly boolean[];
+  /** By table: it is reached, or a reached table points at it. The rest has no path (BR-24). */
+  connected: readonly boolean[];
   /** Groups of tables in a loop of links that can't be emptied. It is followed completely. */
   mandatoryLoops: readonly (readonly number[])[];
 }
@@ -73,11 +77,13 @@ export function resolveModes(
     const inLoop = loop[link.child] === loop[link.parent];
     modes.set(link, inLoop && mayBeEmptied(link) ? 'soft' : 'required');
   }
+  const resolved = links.map((link) => ({ ...link, mode: modes.get(link) ?? 'required' }));
   return {
     root,
     tables,
-    links: links.map((link) => ({ ...link, mode: modes.get(link) ?? 'required' })),
+    links: resolved,
     reached,
+    connected: withParents(reached, resolved),
     mandatoryLoops: mandatoryLoops(tables.length, connecting),
   };
 }
@@ -126,6 +132,20 @@ function followFromRoot(
     level = [...next];
   }
   return reached;
+}
+
+/** Adds the tables that others point at, and those that these point at in turn. */
+function withParents(tables: readonly boolean[], links: readonly ResolvedLink[]): boolean[] {
+  const connected = [...tables];
+  const path = connected.flatMap((yes, index) => (yes ? [index] : []));
+  for (let table = path.pop(); table !== undefined; table = path.pop()) {
+    for (const { child, parent, mode } of links) {
+      if (child !== table || mode === 'cut' || connected[parent]) continue;
+      connected[parent] = true;
+      path.push(parent);
+    }
+  }
+  return connected;
 }
 
 /**

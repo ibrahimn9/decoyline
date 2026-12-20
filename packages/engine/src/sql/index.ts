@@ -33,6 +33,23 @@ export function qualified(...names: [string, ...string[]]): SqlText {
   return names.map(quoteIdent).join('.') as SqlText;
 }
 
+/**
+ * A type as `format_type` writes it, which quotes names itself: `numeric(10,2)`, `"My type"[]`.
+ * It comes from the catalogs of a source, so anything that could be more than a type is refused.
+ */
+export function typeName(formatted: string): SqlText {
+  if (!/^(?:"(?:[^"]|"")+"(?!")|-(?=\d)|[a-z0-9_ .,()[\]])+$/.test(formatted)) {
+    throw new InvalidSqlNameError('a type has an unexpected name');
+  }
+  return formatted as SqlText;
+}
+
+/** For the places that take no parameter, such as `FETCH 100` and `$1` itself. */
+export function wholeNumber(value: number): SqlText {
+  if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('not a whole number');
+  return String(value) as SqlText;
+}
+
 export function literal(value: string): SqlText {
   if (value.includes('\0')) throw new InvalidSqlNameError('a text contains a zero byte');
   const quoted = `'${value.replaceAll("'", "''").replaceAll('\\', '\\\\')}'`;

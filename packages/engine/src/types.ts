@@ -119,12 +119,13 @@ export interface TypeRow {
 
 /**
  * The schema whose `=` compares this type. Our sessions see only pg_catalog, where `citext = citext`
- * would silently compare letter by letter. An extension's operators live beside its type.
+ * would silently compare letter by letter. An extension's operators live beside its type; the `=` of
+ * arrays, ranges and enums is always PostgreSQL's own.
  */
 export function operatorSchema(oid: number, types: ReadonlyMap<number, TypeRow>): string {
   const type = types.get(oid);
-  if (!type) return 'pg_catalog';
-  if (type.array || type.kind === 'd') return operatorSchema(type.inner, types);
+  if (!type || type.array) return 'pg_catalog';
+  if (type.kind === 'd') return operatorSchema(type.inner, types);
   return type.kind === 'b' && type.extension !== null ? type.schema : 'pg_catalog';
 }
 

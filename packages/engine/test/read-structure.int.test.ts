@@ -48,6 +48,7 @@ describe.each(testedMajors())('readStructure on PostgreSQL %i (LLD 2 §2)', (maj
       typeName: 'text',
       type: { family: 'text', array: false, range: false, problem: null },
       operatorSchema: 'pg_catalog',
+      collation: ['pg_catalog', 'default'],
       nullable: false,
       unique: true,
       generated: false,

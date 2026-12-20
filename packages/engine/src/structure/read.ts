@@ -15,6 +15,8 @@ export interface Column {
   type: ColumnType;
   /** Where the `=` of its type is: `pg_catalog`, or the schema of an extension. */
   operatorSchema: string;
+  /** Schema and name of how its text is compared; null if its type has no such thing. */
+  collation: [schema: string, name: string] | null;
   nullable: boolean;
   /** A unique index covers exactly this column. */
   unique: boolean;
@@ -28,6 +30,8 @@ export interface Table {
   partitioned: boolean;
   /** Empty when there is no primary key (BR-26). */
   keyColumns: string[];
+  /** The columns each usable index starts with, up to its first expression. */
+  indexes: string[][];
   rowEstimate: number;
   /** Without indexes and long values stored apart. Partitions included. */
   sizeBytes: number;
@@ -65,6 +69,10 @@ export interface Structure {
   definitions: Definition[];
 }
 
+/** Kinds of index that find one value quickly. BRIN and GIN don't, for a plain column. */
+const FINDS_EQUAL = `(SELECT m.amname IN ('btree', 'hash', 'gist')
+     FROM pg_class x JOIN pg_am m ON m.oid = x.relam WHERE x.oid = i.indexrelid)`;
+
 /**
  * Partitions are left out: the table they belong to stands for them (LLD 2 §2). Rights, sizes
  * and names only: this reads no row of any table.
@@ -87,7 +95,16 @@ SELECT c.oid::integer AS id, n.nspname::text AS schema, c.relname::text AS name,
        ARRAY(SELECT a.attname::text
              FROM pg_constraint k, unnest(k.conkey) WITH ORDINALITY AS key (number, position)
              JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = key.number
-             WHERE k.conrelid = c.oid AND k.contype = 'p' ORDER BY key.position) AS "keyColumns"
+             WHERE k.conrelid = c.oid AND k.contype = 'p' ORDER BY key.position) AS "keyColumns",
+       (SELECT coalesce(json_agg(columns), '[]')
+        FROM (SELECT json_agg(a.attname ORDER BY key.position) AS columns
+              FROM pg_index i, unnest(i.indkey::smallint[]) WITH ORDINALITY AS key (number, position)
+              JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = key.number
+              WHERE i.indrelid = c.oid AND i.indisvalid AND i.indpred IS NULL
+                AND ${FINDS_EQUAL} AND key.position <= i.indnkeyatts
+                -- An expression is column 0, and this list counts from 0.
+                AND key.position <= coalesce(array_position(i.indkey::smallint[], 0::smallint), 99)
+              GROUP BY i.indexrelid ORDER BY i.indexrelid) usable) AS indexes
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition
   AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
@@ -98,6 +115,9 @@ ORDER BY n.nspname, c.relname`;
 const COLUMNS = `
 SELECT a.attrelid::integer AS "tableId", a.attname::text AS name, a.atttypid::integer AS "typeId",
        format_type(a.atttypid, a.atttypmod) AS "typeName",
+       (SELECT ARRAY[n.nspname::text, o.collname::text]
+        FROM pg_collation o JOIN pg_namespace n ON n.oid = o.collnamespace
+        WHERE o.oid = a.attcollation) AS collation,
        NOT a.attnotnull AS nullable, a.attgenerated <> '' AS generated,
        EXISTS (SELECT FROM pg_index i
                WHERE i.indrelid = a.attrelid AND i.indisunique AND i.indisvalid
@@ -146,7 +166,7 @@ FROM (SELECT
   k.convalidated AND coalesce((to_jsonb(k) ->> 'conenforced')::boolean, true)
     AND coalesce(pg_partition_root(k.conrelid), k.conrelid) = k.conrelid AS enforced,
   EXISTS (SELECT FROM pg_index i
-          WHERE i.indrelid = k.conrelid AND i.indisvalid AND i.indpred IS NULL
+          WHERE i.indrelid = k.conrelid AND i.indisvalid AND i.indpred IS NULL AND ${FINDS_EQUAL}
             AND i.indnkeyatts >= cardinality(x.child)
             AND (i.indkey::smallint[])[0:cardinality(x.child) - 1] @> x.child) AS indexed
 FROM pg_constraint k

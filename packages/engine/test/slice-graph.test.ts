@@ -26,6 +26,7 @@ function modesOf({ links: texts, change = {} }: Shape, root: string) {
       childColumns: [column],
       parentColumns: ['id'],
       nullable: empty === '?',
+      enforced: true,
       manyParents: false,
       indexed: true,
       onlyWhen: null,

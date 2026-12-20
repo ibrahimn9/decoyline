@@ -139,6 +139,7 @@ describe('sampling', () => {
     typeName: 'text',
     type: { family: 'text' as const, array: false, range: false, problem: null },
     operatorSchema: 'pg_catalog',
+    collation: null,
     nullable: true,
     unique: false,
     generated: false,
@@ -150,6 +151,7 @@ describe('sampling', () => {
     keyColumns: [],
     rowEstimate: 0,
     sizeBytes,
+    indexes: [],
     problem: null,
     columns: [],
   });

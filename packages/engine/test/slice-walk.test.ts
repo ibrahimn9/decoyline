@@ -35,6 +35,7 @@ const link = (
   childColumns: [`to_${parent}`],
   parentColumns: ['id'],
   nullable: ends.includes(null),
+  enforced: true,
   manyParents: false,
   indexed: true,
   onlyWhen: null,
@@ -101,6 +102,9 @@ class FakeReader implements RowReader {
     );
     return this.#chunks(pairs);
   }
+  async countFilled(one: ResolvedLink, children: readonly RowKey[]) {
+    return (await this.linkEnds(one, children)).length;
+  }
   linkEnds(one: ResolvedLink, children: readonly RowKey[]) {
     const ends = this.#ends(one);
     return Promise.resolve(
@@ -138,7 +142,7 @@ function slowly({ sizes, links }: World, graph: SliceGraph, roots: number[]): nu
     owned[0]?.add(one);
   }
   for (const [table, size] of sizes.entries()) {
-    if (graph.reached[table] || size > LIMITS.wholeTable) continue;
+    if (graph.connected[table] || size > LIMITS.wholeTable) continue;
     for (let i = 0; i < size; i += 1) kept[table]?.add(i);
   }
   const count = () => [...kept, ...owned].reduce((sum, set) => sum + set.size, 0);
@@ -192,6 +196,7 @@ const world: fc.Arbitrary<World> = fc
           parentColumns: ['id'],
           onlyWhen: conditional ? { column: 'type', equals: 'x' } : null,
           broken: null,
+          enforced: true,
           ends,
         };
       }),
@@ -251,9 +256,12 @@ describe('choosing rows', () => {
           expect(large[table]).toEqual(expect.arrayContaining(rows));
         }
 
-        const fixed = one.links.map((l, i) => ({ ...l, chosenMode: graph.links[i]?.mode ?? null }));
-        const hard = fixed.filter((l) => l.chosenMode === 'follow' || l.chosenMode === 'required');
-        expect((await walk({ ...one, links: hard }, all.slice(0, 2))).rows).toEqual(small);
+        // The same links, with nothing in those that are only kept if present.
+        const links = one.links.map((l, i) => {
+          const mode = graph.links[i]?.mode;
+          return mode === 'soft' || mode === 'cut' ? { ...l, ends: l.ends.map(() => []) } : l;
+        });
+        expect((await walk({ ...one, links }, all.slice(0, 2))).rows).toEqual(small);
       }),
       { numRuns: 300 },
     );
@@ -276,6 +284,13 @@ describe('choosing rows', () => {
     const { rows, slice } = await walk({ sizes: [1, 3, 4], links: [] }, [0]);
     expect(rows).toEqual([[0], [0, 1, 2], []]);
     expect(slice.takenWhole).toEqual([false, true, false]);
+  });
+
+  it('takes only what is needed from a small table that others point at (BR-24)', async () => {
+    // 1 belongs to the root and needs rows of 2, which needs 3. Nothing leads to 4.
+    const links = [link(1, 0, [0]), link(1, 2, [1]), link(2, 3, [0, 1, 2])];
+    const { rows } = await walk({ sizes: [1, 1, 3, 3, 3], links }, [0]);
+    expect(rows).toEqual([[0], [0], [1], [1], [0, 1, 2]]);
   });
 
   it('reads a table without an index once, after everything that could add a parent', async () => {

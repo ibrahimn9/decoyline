@@ -54,6 +54,7 @@ function column(name: string, change: Partial<DiscoveredColumn> = {}): Discovere
     typeName: 'text',
     type: { family: 'text', array: false, range: false, problem: null },
     operatorSchema: 'pg_catalog',
+    collation: null,
     nullable: true,
     unique: false,
     generated: false,
@@ -68,6 +69,7 @@ const table = (name: string, columns: DiscoveredColumn[]): DiscoveredTable => ({
   keyColumns: ['id'],
   rowEstimate: 12.4,
   sizeBytes: 8192,
+  indexes: [],
   problem: null,
   columns,
 });

@@ -8,6 +8,8 @@ import {
   qualified,
   quoteIdent,
   sql,
+  typeName,
+  wholeNumber,
 } from '../src/sql/index.ts';
 
 describe('quoteIdent (NFR-SEC-03)', () => {
@@ -53,5 +55,36 @@ describe('sql', () => {
     expect(literal("it's")).toBe("'it''s'");
     expect(literal("\\' OR 1=1")).toBe(" E'\\\\'' OR 1=1'");
     expect(() => literal('a\0')).toThrow(InvalidSqlNameError);
+  });
+
+  it('writes whole numbers, and nothing else', () => {
+    expect(wholeNumber(10_000)).toBe('10000');
+    for (const value of [-1, 1.5, NaN, Infinity])
+      expect(() => wholeNumber(value)).toThrow(RangeError);
+  });
+
+  it('accepts a type as PostgreSQL writes it, and nothing that could be more', () => {
+    for (const name of [
+      'integer',
+      'numeric(10,-2)',
+      'timestamp(3) without time zone',
+      '"My ""odd"" -- type"[]',
+      'tools.citext',
+      '"données"."état"',
+    ]) {
+      expect(typeName(name)).toBe(name);
+    }
+    for (const name of [
+      '',
+      'int; DROP TABLE x',
+      "text 'a'",
+      'int -- x',
+      'int /* x */',
+      '"open',
+      `${'""'.repeat(60)};`,
+      'état',
+    ]) {
+      expect(() => typeName(name)).toThrow(InvalidSqlNameError);
+    }
   });
 });

@@ -38,6 +38,14 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
           FOREIGN KEY (a, b) REFERENCES pairs MATCH FULL);
         CREATE TABLE part_match (a integer, b integer NOT NULL, FOREIGN KEY (a, b) REFERENCES pairs);
 
+        CREATE TABLE indexed (a integer, b text, c integer, list text[]);
+        CREATE INDEX ON indexed (a, b) INCLUDE (c);
+        CREATE INDEX ON indexed (lower(b), a);
+        CREATE INDEX ON indexed (c, lower(b), a);
+        CREATE INDEX ON indexed (b) WHERE a > 0;
+        CREATE INDEX ON indexed USING brin (a);
+        CREATE INDEX ON indexed USING gin (list);
+
         CREATE TABLE twice (parent_id integer REFERENCES parents);
         ALTER TABLE twice ADD FOREIGN KEY (parent_id) REFERENCES parents NOT VALID;
 
@@ -66,6 +74,12 @@ describe.each(testedMajors())('unusual structures on PostgreSQL %i', (major) => 
     structure.links
       .filter(({ child }) => child.name === name)
       .map(({ childColumns, parent, indexed }) => ({ childColumns, parent: parent.name, indexed }));
+
+  it('lists what each index can find by', () => {
+    const indexes = (name: string) => structure.tables.find((t) => t.name === name)?.indexes;
+    expect(indexes('indexed')).toEqual([['a', 'b'], ['c']]);
+    expect(indexes('twice')).toEqual([]);
+  });
 
   it('lists a link the source does not check', () => {
     expect(linksOf('unchecked')).toHaveLength(1);

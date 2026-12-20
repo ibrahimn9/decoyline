@@ -4,7 +4,7 @@ import type { RowKey } from './keys.ts';
 
 /**
  * What the walk asks of the source. Every key it gives back is printed from the row itself, so one
- * row always has one key, whatever the type.
+ * row always has one key, whatever the type (LLD 3 §3).
  */
 export interface RowReader {
   /** The chosen share of the root table. */
@@ -17,10 +17,9 @@ export interface RowReader {
   childrenOf(link: ResolvedLink, parents: readonly RowKey[]): AsyncIterable<RowKey[]>;
   /** Every child with its parent, for a link without an index: the whole table, once. */
   allPairs(link: ResolvedLink): AsyncIterable<[child: RowKey, parent: RowKey][]>;
-  /**
-   * For each of these children whose link has a value, the parents it points at. An empty list: it
-   * points nowhere.
-   */
+  /** How many of these children have a value in their link. */
+  countFilled(link: ResolvedLink, children: readonly RowKey[]): Promise<number>;
+  /** For each of those children, the parents it points at. An empty list: it points nowhere. */
   linkEnds(link: ResolvedLink, children: readonly RowKey[]): Promise<RowKey[][]>;
 }
 
@@ -126,12 +125,12 @@ class Walk {
   }
 
   async start(): Promise<void> {
-    const { root, tables, reached } = this.#graph;
+    const { root, tables, connected } = this.#graph;
     this.#add(root, this.#options.alwaysInclude, true, null);
     for await (const keys of this.#reader.chooseRoots(root)) this.#add(root, keys, true, null);
 
     for (const [table, { hasRows }] of tables.entries()) {
-      if (!hasRows || reached[table]) continue;
+      if (!hasRows || connected[table]) continue;
       const keys = await this.#reader.wholeTable(table, this.#options.limits.wholeTable);
       if (keys === null) continue;
       this.#whole[table] = true;
@@ -237,11 +236,16 @@ class Walk {
       if (!counts || !children || (link.mode !== 'soft' && link.mode !== 'cut')) continue;
       const parents = this.#parentOf(link);
       for (let from = 0; from < children.size; from += this.#batch) {
-        const ends = await this.#reader.linkEnds(link, children.slice(from, from + this.#batch));
+        const batch = children.slice(from, from + this.#batch);
+        if (link.mode === 'cut') {
+          const filled = await this.#reader.countFilled(link, batch);
+          counts.filled += filled;
+          counts.emptied += filled;
+          continue;
+        }
+        const ends = await this.#reader.linkEnds(link, batch);
         counts.filled += ends.length;
-        counts.emptied += ends.filter(
-          (found) => link.mode === 'cut' || !staysFilled(found, parents),
-        ).length;
+        counts.emptied += ends.filter((found) => !staysFilled(found, parents)).length;
       }
     }
   }
