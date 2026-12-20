@@ -47,6 +47,8 @@ export interface TestPostgres {
   adminUrl: string;
   /** Everything the server has written to its log so far. */
   logs(): Promise<string>;
+  /** Files of the server that hold this text, whatever the case: tables, its transaction log… */
+  filesWith(text: string): Promise<string[]>;
   stop(): Promise<void>;
 }
 
@@ -98,6 +100,19 @@ export async function startPostgres(options: PostgresOptions = {}): Promise<Test
       });
       stream.destroy();
       return Buffer.concat(chunks).toString('utf8');
+    },
+    async filesWith(text) {
+      const { output, stderr, exitCode } = await container.exec([
+        'grep',
+        '-rlaiF',
+        text,
+        '/var/lib/postgresql',
+      ]);
+      // 1: found nothing. A file can also go away while it is read.
+      if (exitCode !== 0 && exitCode !== 1 && !/No such file/.test(stderr)) {
+        throw new Error('the files of the server could not be searched');
+      }
+      return output.split('\n').filter((line) => line.startsWith('/'));
     },
     async stop() {
       await container.stop();
