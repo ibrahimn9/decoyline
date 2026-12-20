@@ -11,21 +11,21 @@ SELECT nextval('objects.ticket_seq');
 CREATE TABLE objects.tickets (
   id        integer PRIMARY KEY,
   number    bigint NOT NULL DEFAULT nextval('objects.ticket_seq'),
-  owner     text DEFAULT 'CANARY-column-default-0202',
-  state     text CONSTRAINT known_state CHECK (state <> 'CANARY-check-0203'),
-  summary   text GENERATED ALWAYS AS (coalesce(state, 'CANARY-generated-0204')) STORED,
+  owner     text DEFAULT 'CANARY-column-default-0202@example.com',
+  state     text CONSTRAINT known_state CHECK (state <> 'CANARY-check-0203@example.com'),
+  summary   text GENERATED ALWAYS AS (coalesce(state, 'CANARY-generated-0204@example.com')) STORED,
   valid     daterange,
-  CONSTRAINT no_overlap EXCLUDE USING gist (valid WITH &&) WHERE (state = 'CANARY-exclusion-0205')
+  CONSTRAINT no_overlap EXCLUDE USING gist (valid WITH &&) WHERE (state = 'CANARY-exclusion-0205@example.com')
 );
 INSERT INTO objects.tickets (id, number, owner, state) VALUES (1, 1, 'plain', 'open');
-CREATE INDEX tickets_partial ON objects.tickets (id) WHERE owner = 'CANARY-index-condition-0206';
-CREATE INDEX tickets_expression ON objects.tickets ((owner || 'CANARY-index-expression-0207'));
-CREATE STATISTICS objects.tickets_stats ON (owner || 'CANARY-statistics-expression-0208')
+CREATE INDEX tickets_partial ON objects.tickets (id) WHERE owner = 'CANARY-index-condition-0206@example.com';
+CREATE INDEX tickets_expression ON objects.tickets ((owner || 'CANARY-index-expression-0207@example.com'));
+CREATE STATISTICS objects.tickets_stats ON (owner || 'CANARY-statistics-expression-0208@example.com')
   FROM objects.tickets;
 
 CREATE TABLE objects.regions (region text NOT NULL) PARTITION BY LIST (region);
 CREATE TABLE objects.regions_a PARTITION OF objects.regions
-  FOR VALUES IN ('CANARY-partition-bound-0209');
+  FOR VALUES IN ('CANARY-partition-bound-0209@example.com');
 
 CREATE TABLE objects.parents (id integer, label text);
 CREATE TABLE objects.children (extra text) INHERITS (objects.parents);
@@ -47,27 +47,27 @@ CREATE TABLE objects."Odd ""name""; DROP TABLE x; --" (
 INSERT INTO objects."Odd ""name""; DROP TABLE x; --" VALUES (1, 'CANARY-odd-name-0213', 'plain');
 
 -- Views, functions, triggers, rules -----------------------------------------------
-CREATE VIEW objects.view_plain AS SELECT id, 'CANARY-view-0220' AS origin FROM objects.tickets;
+CREATE VIEW objects.view_plain AS SELECT id, 'CANARY-view-0220@example.com' AS origin FROM objects.tickets;
 CREATE MATERIALIZED VIEW objects.view_stored AS
-  SELECT id, full_name, 'CANARY-materialized-view-0221' AS origin
+  SELECT id, full_name, 'CANARY-materialized-view-0221@example.com' AS origin
   FROM crm.customers WHERE id = 873645129;
 
-CREATE FUNCTION objects.f_plpgsql(who text DEFAULT 'CANARY-argument-default-0222')
+CREATE FUNCTION objects.f_plpgsql(who text DEFAULT 'CANARY-argument-default-0222@example.com')
 RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
-  RETURN who || 'CANARY-plpgsql-body-0223';
+  RETURN who || 'CANARY-plpgsql-body-0223@example.com';
 END $$;
-CREATE FUNCTION objects.f_sql() RETURNS text LANGUAGE sql AS $$ SELECT 'CANARY-sql-body-0224' $$;
+CREATE FUNCTION objects.f_sql() RETURNS text LANGUAGE sql AS $$ SELECT 'CANARY-sql-body-0224@example.com' $$;
 CREATE FUNCTION objects.f_parsed() RETURNS text LANGUAGE sql
-  RETURN 'CANARY-parsed-body-0225';
+  RETURN 'CANARY-parsed-body-0225@example.com';
 CREATE FUNCTION objects.f_settings() RETURNS text LANGUAGE sql
-  SET app.contact = 'CANARY-function-setting-0226' AS $$ SELECT 'x' $$;
+  SET app.contact = 'CANARY-function-setting-0226@example.com' AS $$ SELECT 'x' $$;
 CREATE PROCEDURE objects.p_plain() LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM 'CANARY-procedure-0227';
+  PERFORM 'CANARY-procedure-0227@example.com';
 END $$;
 CREATE AGGREGATE objects.join_all (text) (
-  SFUNC = textcat, STYPE = text, INITCOND = 'CANARY-aggregate-0228'
+  SFUNC = textcat, STYPE = text, INITCOND = 'CANARY-aggregate-0228@example.com'
 );
 
 CREATE FUNCTION objects.on_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -75,22 +75,22 @@ BEGIN
   RETURN NEW;
 END $$;
 CREATE TRIGGER ticket_changed BEFORE UPDATE ON objects.tickets FOR EACH ROW
-  WHEN (NEW.owner = 'CANARY-trigger-condition-0229')
-  EXECUTE FUNCTION objects.on_ticket('CANARY-trigger-argument-0230');
+  WHEN (NEW.owner = 'CANARY-trigger-condition-0229@example.com')
+  EXECUTE FUNCTION objects.on_ticket('CANARY-trigger-argument-0230@example.com');
 CREATE RULE ticket_rule AS ON DELETE TO objects.tickets
-  WHERE old.owner = 'CANARY-rule-0231' DO INSTEAD NOTHING;
+  WHERE old.owner = 'CANARY-rule-0231@example.com' DO INSTEAD NOTHING;
 
 CREATE FUNCTION objects.on_ddl() RETURNS event_trigger LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM 'CANARY-event-trigger-0232';
+  PERFORM 'CANARY-event-trigger-0232@example.com';
 END $$;
 CREATE EVENT TRIGGER notice_ddl ON ddl_command_end WHEN TAG IN ('CREATE CONVERSION')
   EXECUTE FUNCTION objects.on_ddl();
 
 ALTER TABLE objects.tickets ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own_tickets ON objects.tickets
-  USING (owner = 'CANARY-policy-using-0233')
-  WITH CHECK (owner <> 'CANARY-policy-check-0234');
+  USING (owner = 'CANARY-policy-using-0233@example.com')
+  WITH CHECK (owner <> 'CANARY-policy-check-0234@example.com');
 
 -- Operators, casts, collations, text search ------------------------------------------
 CREATE OPERATOR objects.=== (FUNCTION = texteq, LEFTARG = text, RIGHTARG = text);

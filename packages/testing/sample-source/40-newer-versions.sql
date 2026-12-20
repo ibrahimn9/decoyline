@@ -8,7 +8,7 @@ CREATE SCHEMA since_18;
 CREATE TABLE since_18.virtual_columns (
   id    integer PRIMARY KEY,
   first text,
-  shown text GENERATED ALWAYS AS (first || 'CANARY-virtual-column-0301') VIRTUAL
+  shown text GENERATED ALWAYS AS (first || 'CANARY-virtual-column-0301@example.com') VIRTUAL
 );
 INSERT INTO since_18.virtual_columns VALUES (1, 'CANARY-virtual-input-0302');
 

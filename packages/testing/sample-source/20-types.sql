@@ -5,11 +5,11 @@ CREATE SCHEMA types;
 CREATE EXTENSION citext SCHEMA public;
 CREATE EXTENSION hstore SCHEMA public;
 
-CREATE TYPE types.mood AS ENUM ('calm', 'CANARY-enum-label-0101', 'busy');
+CREATE TYPE types.mood AS ENUM ('calm', 'CANARY-enum-label-0101@example.com', 'busy');
 CREATE TYPE types.contact AS (label text, reachable boolean);
 CREATE DOMAIN types.nickname AS text
-  DEFAULT 'CANARY-domain-default-0102'
-  CONSTRAINT not_a_canary CHECK (VALUE <> 'CANARY-domain-check-0103');
+  DEFAULT 'CANARY-domain-default-0102@example.com'
+  CONSTRAINT not_a_canary CHECK (VALUE <> 'CANARY-domain-check-0103@example.com');
 CREATE TYPE types.text_range AS RANGE (subtype = text);
 
 CREATE TABLE types.scalars (
@@ -125,7 +125,7 @@ INSERT INTO types.scalars VALUES (
   '[CANARY-range-bound-0143,ZZZ)',
   '{[9182736450144,9182736450999),[9182736452000,9182736453000)}',
   'CA7A57/91827145',
-  'CANARY-enum-label-0101',
+  'CANARY-enum-label-0101@example.com',
   '(CANARY-composite-0146,true)',
   'CANARY-domain-0147'
 );
@@ -161,7 +161,7 @@ INSERT INTO types.arrays VALUES (
   ARRAY['203.0.113.158'::inet],
   ARRAY[convert_to('CANARY-bytea-array-0159', 'UTF8')],
   ARRAY['{"CANARY-jsonb-array-0160": 1}'::jsonb],
-  ARRAY['CANARY-enum-label-0101'::types.mood],
+  ARRAY['CANARY-enum-label-0101@example.com'::types.mood],
   ARRAY[ROW('CANARY-composite-array-0161', false)::types.contact],
   ARRAY['CANARY-domain-array-0162'::types.nickname]
 );

@@ -27,6 +27,8 @@ export interface Table {
   /** Empty when there is no primary key (BR-26). */
   keyColumns: string[];
   rowEstimate: number;
+  /** Without indexes and long values stored apart. Partitions included. */
+  sizeBytes: number;
   /** Why none of its rows can be copied, if so. */
   problem: string | null;
   columns: Column[];
@@ -68,6 +70,11 @@ SELECT c.oid::integer AS id, n.nspname::text AS schema, c.relname::text AS name,
           FROM pg_partition_tree(c.oid) part JOIN pg_class leaf ON leaf.oid = part.relid
           WHERE part.isleaf)
        ELSE greatest(c.reltuples, 0) END::double precision AS "rowEstimate",
+       (SELECT coalesce(sum(pg_relation_size(part.oid)), 0)
+        FROM (SELECT c.oid WHERE c.relkind = 'r'
+              UNION ALL
+              SELECT relid FROM pg_partition_tree(c.oid) WHERE isleaf) part
+       )::double precision AS "sizeBytes",
        CASE WHEN c.relpersistence = 'u' AND pg_is_in_recovery()
             THEN 'unlogged table: a replica has no rows of it' END AS problem,
        ARRAY(SELECT a.attname::text

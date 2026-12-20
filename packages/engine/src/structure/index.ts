@@ -6,5 +6,7 @@ export type { Definition } from './definitions.ts';
 export type { NotCopied } from './not-copied.ts';
 export { readStructure } from './read.ts';
 export type { Column, Link, Structure, Table, TableName } from './read.ts';
+export { sampleColumn } from './sample.ts';
+export type { Sample } from './sample.ts';
 export { ALLOWED_EXTENSIONS } from '../types.ts';
 export type { ColumnType, Family } from '../types.ts';

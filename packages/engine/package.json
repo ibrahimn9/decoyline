@@ -6,6 +6,7 @@
   "description": "The copy engine: structure, detect, slice, mask, copy, check. No framework.",
   "exports": {
     "./detect": "./src/detect/index.ts",
+    "./discover": "./src/discover.ts",
     "./sql": "./src/sql/index.ts",
     "./structure": "./src/structure/index.ts"
   },
