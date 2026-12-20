@@ -2,3 +2,5 @@
 # the ids (CLAUDE.md §9). Anything new still fails the scan.
 # - canaries.ts: an invented UUID of the sample source, beside the column name types.key_uuid.id.
 packages/testing/src/canaries.ts:generic-api-key:134
+# - mask-ff1.test.ts: the key that NIST publishes with its FF1 samples.
+packages/engine/test/mask-ff1.test.ts:generic-api-key:8
