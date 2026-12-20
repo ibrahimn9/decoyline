@@ -245,7 +245,9 @@ export class CopiesServer {
     await this.#query(
       sql`ALTER DATABASE ${database} WITH ALLOW_CONNECTIONS false IS_TEMPLATE false`,
     );
-    await this.#query(sql`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await this.#endSessions(sql`datname = $1`, [name]);
+    // Not WITH (FORCE): it's refused while PostgreSQL's own cleaner is at work in the database.
+    await this.#query(sql`DROP DATABASE IF EXISTS ${database}`);
   }
 
   /**
@@ -367,10 +369,15 @@ export class CopiesServer {
     return rows[0]?.size ?? 0;
   }
 
+  /**
+   * Only what people and programs opened. PostgreSQL's own cleaner starts by itself in any database
+   * with enough new rows, and only a superuser may stop it. Whatever needs the database to itself
+   * makes the cleaner leave.
+   */
   async #endSessions(which: SqlText, values: unknown[]): Promise<void> {
     await this.#query(
       sql`SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
-          WHERE pid <> pg_backend_pid() AND ${which}`,
+          WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND ${which}`,
       values,
     );
   }

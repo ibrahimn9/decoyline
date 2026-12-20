@@ -57,4 +57,45 @@ describe.each(testedMajors())('the copies server on PostgreSQL %i', (major) => {
     });
     await removeMaster(server, name);
   });
+
+  it('closes, copies and deletes a master while PostgreSQL is cleaning it up', async () => {
+    const name = randomName('dl_m_');
+    const locale = await withClient(copies.adminUrl, (client) => readLocale(client));
+    await server.createMaster(name, locale);
+    await server.createBuilder(name);
+    const cleaners = () =>
+      admin(`SELECT pid FROM pg_stat_activity
+             WHERE datname = '${name}' AND backend_type = 'autovacuum worker'`);
+    const untilCleaning = () =>
+      expect.poll(cleaners, { timeout: 30_000, interval: 100 }).toHaveLength(1);
+    await admin(`ALTER SYSTEM SET autovacuum_naptime = '1s'`);
+    await admin('SELECT pg_reload_conf()');
+    try {
+      // So slow that it's surely still at work when the master is closed.
+      await withClient(urlFor(copies.adminUrl, { database: name }), async (client) => {
+        await client.query(
+          `CREATE TABLE big (id integer, filler text) WITH (autovacuum_vacuum_threshold = 1,
+             autovacuum_vacuum_scale_factor = 0, autovacuum_vacuum_cost_delay = 100,
+             autovacuum_vacuum_cost_limit = 1)`,
+        );
+        await client.query(
+          `INSERT INTO big SELECT n, repeat('x', 500) FROM generate_series(1, 20000) n`,
+        );
+        await client.query('DELETE FROM big WHERE id % 2 = 0');
+      });
+      await untilCleaning();
+      await server.sealMaster(name);
+      await untilCleaning();
+      const copy = { database: randomName('dl_c_'), login: randomName('dl_u_') };
+      await server.cloneMaster(name, copy, null);
+      await server.placeCopy(copy);
+      await server.dropCopy(copy);
+      await untilCleaning();
+      await removeMaster(server, name);
+      expect(await server.hasDatabase(name)).toBe(false);
+    } finally {
+      await admin('ALTER SYSTEM RESET autovacuum_naptime');
+      await admin('SELECT pg_reload_conf()');
+    }
+  });
 });
