@@ -31,6 +31,8 @@ export function testedMajors(list = process.env.DECOYLINE_PG_VERSIONS): Postgres
 
 export interface PostgresOptions {
   major?: PostgresMajor;
+  /** Another image than the one of `major`, to test that an unsupported version is refused. */
+  image?: string;
   /** The database the scripts run in; `postgres` when left out. */
   database?: string;
   /** Absolute paths of scripts the server runs while it is created, in name order. */
@@ -55,7 +57,7 @@ export interface TestPostgres {
 export async function startPostgres(options: PostgresOptions = {}): Promise<TestPostgres> {
   const major = options.major ?? DEFAULT_MAJOR;
   const settings = { fsync: 'off', synchronous_commit: 'off', ...options.settings };
-  const container = await new PostgreSqlContainer(IMAGES[major])
+  const container = await new PostgreSqlContainer(options.image ?? IMAGES[major])
     .withDatabase(options.database ?? 'postgres')
     .withUsername('postgres')
     .withPassword('postgres_test')
@@ -71,7 +73,11 @@ export async function startPostgres(options: PostgresOptions = {}): Promise<Test
       ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`]),
     ])
     // The images moved their data directory in version 18.
-    .withTmpFs({ [major >= 18 ? '/var/lib/postgresql' : '/var/lib/postgresql/data']: 'rw' })
+    .withTmpFs({
+      [major >= 18 && options.image === undefined
+        ? '/var/lib/postgresql'
+        : '/var/lib/postgresql/data']: 'rw',
+    })
     .start();
 
   return {

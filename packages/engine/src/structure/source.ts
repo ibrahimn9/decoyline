@@ -1,0 +1,190 @@
+import pg from 'pg';
+
+import { findAccountProblems } from './account.ts';
+import type { AccountProblem } from './account.ts';
+
+export type TlsMode = 'verify-full' | 'verify-ca' | 'require' | 'disable';
+
+export interface SourceAddress {
+  host: string;
+  port: number;
+  database: string;
+  user: string;
+  password: string;
+  tls: TlsMode;
+  /** PEM certificate of the authority that signed the server's, when it isn't a public one. */
+  authority?: string;
+}
+
+export type SourceErrorCode =
+  | 'unreachable'
+  | 'sign_in_failed'
+  | 'tls_failed'
+  | 'unsupported_version'
+  | 'can_write'
+  | 'query_failed';
+
+/**
+ * Anything that goes wrong with a source. The message is ours and can be shown and logged: it
+ * never repeats PostgreSQL's, which can quote a row (BR-31), and has no cause for the same reason.
+ */
+export class SourceError extends Error {
+  override readonly name = 'SourceError';
+  readonly code: SourceErrorCode;
+  readonly problems: readonly AccountProblem[];
+
+  constructor(code: SourceErrorCode, message: string, problems: readonly AccountProblem[] = []) {
+    super(message);
+    this.code = code;
+    this.problems = problems;
+  }
+}
+
+/** ADR-001. */
+export const OLDEST_VERSION = 15;
+export const NEWEST_VERSION = 19;
+
+const CONNECT_TIMEOUT_MS = 10_000;
+
+/** LLD 2 §1. Sent before anything else, so that every later query runs under these limits. */
+const SESSION = `
+  SET default_transaction_read_only = on;
+  SET row_security = off;
+  SET search_path = pg_catalog;
+  SET statement_timeout = '10min';
+  SET lock_timeout = '5s';
+  SET idle_in_transaction_session_timeout = '5min'`;
+
+export interface SourceSession {
+  client: pg.Client;
+  /** Major version, such as 18. */
+  version: number;
+}
+
+/**
+ * Connects, refuses an unsupported version or an account that can do more than read, and runs
+ * `work` inside one read-only snapshot. There is no other way to reach a source.
+ */
+export async function withSource<T>(
+  address: SourceAddress,
+  work: (session: SourceSession) => Promise<T>,
+): Promise<T> {
+  const client = new pg.Client({
+    host: address.host,
+    port: address.port,
+    database: address.database,
+    user: address.user,
+    password: address.password,
+    ssl: tlsOptions(address),
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    application_name: 'decoyline',
+  });
+  // Without a listener, a connection lost between two queries would end the whole process. The
+  // next query reports it.
+  client.on('error', () => undefined);
+
+  try {
+    await client.connect();
+  } catch (error) {
+    await client.end().catch(() => undefined);
+    throw connectionError(error, address);
+  }
+
+  try {
+    await client.query(SESSION);
+    const version = await readVersion(client);
+    const problems = await findAccountProblems(client);
+    if (problems.length > 0) {
+      throw new SourceError(
+        'can_write',
+        `${address.user} can do more than read. Remove these rights and try again.`,
+        problems,
+      );
+    }
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    return await work({ client, version });
+  } catch (error) {
+    throw queryError(error);
+  } finally {
+    // Ending the connection also ends the transaction. There is nothing to commit.
+    await client.end().catch(() => undefined);
+  }
+}
+
+function tlsOptions({ tls, authority }: SourceAddress): pg.ClientConfig['ssl'] {
+  const ca = authority === undefined ? {} : { ca: authority };
+  switch (tls) {
+    case 'disable':
+      return false;
+    case 'require':
+      return { rejectUnauthorized: false };
+    case 'verify-ca':
+      return { ...ca, rejectUnauthorized: true, checkServerIdentity: () => undefined };
+    case 'verify-full':
+      return { ...ca, rejectUnauthorized: true };
+  }
+}
+
+async function readVersion(client: pg.Client): Promise<number> {
+  const { rows } = await client.query<{ version: number }>(
+    "SELECT current_setting('server_version_num')::integer / 10000 AS version",
+  );
+  const version = rows[0]?.version ?? 0;
+  if (version < OLDEST_VERSION || version > NEWEST_VERSION) {
+    throw new SourceError(
+      'unsupported_version',
+      `The source runs PostgreSQL ${version}. Decoyline supports ${OLDEST_VERSION} to ${NEWEST_VERSION}.`,
+    );
+  }
+  return version;
+}
+
+const codeOf = (error: unknown): string => {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === 'string' ? code : '';
+};
+
+function connectionError(error: unknown, { host, port, database, user }: SourceAddress) {
+  const code = codeOf(error);
+  const place = `${host}:${port}`;
+  if (code.startsWith('28')) {
+    return new SourceError('sign_in_failed', `${place} refused the user ${user} or its password.`);
+  }
+  if (code === '3D000') {
+    return new SourceError('sign_in_failed', `${place} has no database named ${database}.`);
+  }
+  if (code === '42501') {
+    return new SourceError('sign_in_failed', `${user} may not connect to ${database}.`);
+  }
+  if (code === '53300') {
+    return new SourceError('unreachable', `${place} has no free connection for ${user}.`);
+  }
+  if (/CERT|SELF_SIGNED|UNABLE_TO|^ERR_(TLS|SSL)/.test(code)) {
+    return new SourceError('tls_failed', `The certificate of ${place} was refused (${code}).`);
+  }
+  if (error instanceof Error && error.message.includes('does not support SSL')) {
+    return new SourceError('tls_failed', `${place} doesn't offer an encrypted connection.`);
+  }
+  return new SourceError('unreachable', `${place} can't be reached${code && ` (${code})`}.`);
+}
+
+/** Keeps the code and the names PostgreSQL gives, and drops its text. */
+function queryError(error: unknown): unknown {
+  if (!(error instanceof pg.DatabaseError)) return error;
+  const { code = 'unknown', schema, table, column } = error;
+  const place = [schema, table, column].filter((name) => name !== undefined).join('.');
+  const hint = QUERY_HINTS[code];
+  return new SourceError(
+    'query_failed',
+    [`A query on the source failed (${code})`, place && ` at ${place}`, hint && `: ${hint}`, '.']
+      .filter(Boolean)
+      .join(''),
+  );
+}
+
+const QUERY_HINTS: Record<string, string> = {
+  '42501': 'the account may not read something, or row-level security would hide rows from it',
+  '55P03': 'a table was locked by someone else for too long',
+  '57014': 'it took longer than the time limit',
+  '40001': 'the replica cancelled it; try at a quieter time',
+};
