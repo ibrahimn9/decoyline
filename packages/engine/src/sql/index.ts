@@ -71,3 +71,5 @@ export function sql(strings: TemplateStringsArray, ...parts: SqlText[]): SqlText
 export function joinSql(parts: readonly SqlText[], separator: SqlText): SqlText {
   return parts.join(separator) as SqlText;
 }
+
+export { passwordVerifier } from './scram.ts';

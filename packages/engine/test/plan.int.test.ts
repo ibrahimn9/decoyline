@@ -32,7 +32,15 @@ async function plan(
 ): Promise<Plan> {
   return withSource(address, async (session) => {
     const columns = keepAll(await readStructure(session), undecided);
-    const rules = { root, share: 100, alwaysInclude: [], links: [], ...change, columns };
+    const rules = {
+      root,
+      share: 100,
+      alwaysInclude: [],
+      links: [],
+      objects: new Map(),
+      ...change,
+      columns,
+    };
     return makePlan(session, rules, { maskKey: MASK_KEY, settings: FRANCE, limits });
   });
 }
@@ -218,6 +226,7 @@ describe.each(testedMajors())('a plan of the sample shop on PostgreSQL %i', (maj
         root: customers,
         share: 15,
         alwaysInclude: [['873645129']],
+        objects: new Map(),
         links: [],
         columns: keepAll(structure),
       };

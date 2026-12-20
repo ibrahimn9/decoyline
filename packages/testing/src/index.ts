@@ -10,8 +10,8 @@ export {
   withClient,
 } from './postgres.ts';
 export type { PostgresMajor, PostgresOptions, TestPostgres } from './postgres.ts';
-export { startSampleSource } from './sample-source.ts';
-export type { SampleSource } from './sample-source.ts';
+export { PG_TOOLS, startCopiesServer, startSampleSource } from './sample-source.ts';
+export type { SampleSource, TestCopies } from './sample-source.ts';
 export {
   CanarySearch,
   CompressedFileError,

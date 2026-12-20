@@ -1,3 +1,4 @@
+import type { ObjectRules } from './definitions.ts';
 import { asSliceTable } from '../copy/rows.ts';
 import { columnAction } from '../mask/index.ts';
 import type { ColumnRule } from '../mask/index.ts';
@@ -27,6 +28,8 @@ export interface SliceRules {
   /** By `columnId`. A column without an entry is undecided, so it is left out. */
   columns: ReadonlyMap<string, ColumnRule>;
   links: readonly LinkRule[];
+  /** Definitions without an entry are undecided, so a copy won't have them. */
+  objects: ObjectRules;
 }
 
 export const columnId = (schema: string, table: string, column: string): string =>
@@ -92,7 +95,7 @@ export function linkName({ child, childColumns, onlyWhen, parent }: NamedLink): 
 /** Null when the root table can't be used: the reason is the only problem. */
 export function prepareSlice(
   structure: Pick<Structure, 'tables' | 'links'>,
-  rules: SliceRules,
+  rules: Omit<SliceRules, 'objects'>,
 ): PreparedSlice | Note {
   const { tables } = structure;
   const position = new Map(tables.map((table, index) => [nameKey(table), index]));

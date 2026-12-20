@@ -1,6 +1,7 @@
 import { hkdfSync } from 'node:crypto';
 
 import { checkKeyRanges, tryFakes } from './checks.ts';
+import { structureOfCopy } from './definitions.ts';
 import { checkRepeats, prepareMasks } from './masks.ts';
 import { count, linkName, nameOf, prepareSlice, sameTable } from './prepare.ts';
 import type { Note, PreparedSlice, SliceRules } from './prepare.ts';
@@ -10,7 +11,7 @@ import type { MaskSettings } from '../mask/index.ts';
 import { chooseRows, SliceTooLargeError } from '../slice/index.ts';
 import type { LinkMode, ResolvedLink, Slice, SliceGraph, SliceLimits } from '../slice/index.ts';
 import { readStructure } from '../structure/index.ts';
-import type { SourceSession, Table, TableName } from '../structure/index.ts';
+import type { LeftOutObject, SourceSession, Table, TableName } from '../structure/index.ts';
 
 /** Why a table is in the slice. The last two say why it is not. */
 export type Reason = 'root' | 'follows' | 'needed' | 'whole' | 'nothing_needed' | 'not_copied';
@@ -53,6 +54,8 @@ export interface Plan {
   tables: PlannedTable[];
   links: PlannedLink[];
   mostRowsThrough: string | null;
+  /** What a copy won't have of the structure: waiting for a decision, or never copied. */
+  leftOut: LeftOutObject[];
 }
 
 export const DEFAULT_LIMITS: SliceLimits = {
@@ -103,7 +106,11 @@ export async function makePlan(
   options: PlanOptions,
 ): Promise<Plan> {
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
-  const structure = await readStructure(session);
+  const { structure, leftOut } = structureOfCopy(
+    await readStructure(session),
+    rules.objects,
+    deriveKey(options.maskKey, 'definition'),
+  );
   const plan: Plan = {
     dataAsOf: await timeOf(session),
     root: rules.root,
@@ -114,12 +121,13 @@ export async function makePlan(
     tables: [],
     links: [],
     mostRowsThrough: null,
+    leftOut: leftOut.report,
   };
   const prepared = prepareSlice(structure, rules);
   if ('code' in prepared) return { ...plan, problems: [prepared] };
   const { graph, tables, problems, warnings } = prepared;
 
-  const masks = prepareMasks(prepared, structure, rules);
+  const masks = prepareMasks(prepared, structure, rules, leftOut);
   const tried = await tryFakes(session, prepared, structure, masks.tables, options);
   problems.push(...masks.problems, ...tried.problems);
   warnings.push(...masks.warnings, ...tried.warnings);

@@ -20,7 +20,8 @@ import type {
   TableToMask,
   TextMask,
 } from '../mask/index.ts';
-import type { Column, Structure, Table } from '../structure/index.ts';
+import { nameKey } from '../structure/index.ts';
+import type { Column, LeftOut, Structure, Table } from '../structure/index.ts';
 
 /** How each table is masked, and everything that can be said before reading a row. */
 export interface PreparedMasks {
@@ -55,8 +56,9 @@ const FOR_LINKS: ReadonlySet<Mask['kind']> = new Set([
 /** Turns the decisions into masks, and says which can't work (FR-MSK-03 to FR-MSK-05). */
 export function prepareMasks(
   { tables, graph }: Pick<PreparedSlice, 'tables' | 'graph'>,
-  { firstLabels }: Pick<Structure, 'firstLabels'>,
+  { firstLabels, enums }: Pick<Structure, 'firstLabels' | 'enums'>,
   rules: Pick<SliceRules, 'columns'>,
+  { labels: renamed }: Pick<LeftOut, 'labels'>,
 ): PreparedMasks {
   const problems: Note[] = [];
   const warnings: Note[] = [];
@@ -122,7 +124,7 @@ export function prepareMasks(
       const id = columnId(table.schema, table.name, column.name);
       const place = places.get(id);
       const decision = decisions.get(id);
-      if (!place || decision === 'computed') return [];
+      if (!place || decision === 'computed' || column.absent) return [];
       const mask = masks.get(id);
       const key = sharedKey(place, groups.get(id), places);
       if (mask) {
@@ -161,12 +163,15 @@ export function prepareMasks(
       const treatment: ColumnTreatment = mask
         ? { do: 'mask', mask, key }
         : { do: decision === 'keep' ? 'keep' : 'leave_out' };
+      const own = enums.get(column.typeName);
+      const labels = own && renamed.get(nameKey(own.schema, own.name));
       const masked: MaskedColumn = {
         name: column.name,
         type: column.type,
         nullable: column.nullable || lifted,
         unique: table.uniqueSets.some((set) => set.includes(column.name)),
         firstLabel: firstLabels.get(column.typeName) ?? null,
+        ...(labels && { labels }),
         treatment,
       };
       if (isBlank(masked) && !blankOf(masked)) {

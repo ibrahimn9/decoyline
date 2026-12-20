@@ -338,6 +338,7 @@ describe('a plan (FR-SLC-07)', () => {
       tables: [],
       links: [],
       mostRowsThrough: null,
+      leftOut: [],
     });
     expect(await stateOf(second)).toEqual({ state: 'done', error: null });
     expect(await startPlan(worker, second)).toBeUndefined();

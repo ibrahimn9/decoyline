@@ -180,6 +180,7 @@ function rulesOf({ links }: Draft, structure: Structure, share: number): SliceRu
     root: { schema: structure.tables[0]?.schema ?? '', name: 't0' },
     share,
     alwaysInclude: [],
+    objects: new Map(),
     columns: keepAll(
       structure,
       structure.tables.flatMap((table) =>

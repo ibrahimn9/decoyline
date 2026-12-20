@@ -4,8 +4,10 @@ import { readDefinitions } from './definitions.ts';
 import type { Definition } from './definitions.ts';
 import { readNotCopied } from './not-copied.ts';
 import type { NotCopied } from './not-copied.ts';
+import { readObjects } from './objects.ts';
+import type { SchemaObjects } from './objects.ts';
 import type { SourceSession } from './source.ts';
-import { describeType, operatorSchema } from '../types.ts';
+import { ALLOWED_EXTENSIONS, describeType, operatorSchema } from '../types.ts';
 import type { ColumnType, TypeRow } from '../types.ts';
 
 export interface Column {
@@ -22,6 +24,8 @@ export interface Column {
   unique: boolean;
   /** Computed by PostgreSQL from other columns, so never read or sent. */
   generated: boolean;
+  /** A copy can't have this column at all, not even empty, because it can't have its type. */
+  absent?: true;
 }
 
 export interface Table {
@@ -86,9 +90,13 @@ export interface Structure {
   notCopied: NotCopied[];
   /** Their text can hold personal data: it stays in memory (ADR-017). */
   definitions: Definition[];
+  /** What needs what. Holds the labels of enums, so it stays in memory too. */
+  objects: SchemaObjects;
   checks: Check[];
   /** The first value of each enum, by the name of the column's type. In memory only too. */
   firstLabels: ReadonlyMap<string, string>;
+  /** The enum inside the type of a column, by the name of that type: `mood[]`. */
+  enums: ReadonlyMap<string, TableName>;
 }
 
 /** Kinds of index that find one value quickly. BRIN and GIN don't, for a plain column. */
@@ -272,12 +280,15 @@ export async function readStructure({ client, version }: SourceSession): Promise
     tableRows.map(({ id, ...table }) => [id, { ...table, columns: [] }]),
   );
   const firstLabels = new Map<string, string>();
+  const enums = new Map<string, TableName>();
   for (const { tableId, typeId, modifier, ...column } of await rows<ColumnRow>(client, COLUMNS, [
     [...tables.keys()],
   ])) {
     const type = describeType(typeId, types);
     const label = firstLabelOf(typeId, types);
     if (label !== null) firstLabels.set(column.typeName, label);
+    const labels = enumIn(typeId, types);
+    if (labels) enums.set(column.typeName, labels);
     tables.get(tableId)?.columns.push({
       ...column,
       type: modifier < 0 ? type : { ...type, modifier },
@@ -304,12 +315,20 @@ export async function readStructure({ client, version }: SourceSession): Promise
     links,
     notCopied: await readNotCopied(client),
     definitions: await readDefinitions(client),
+    objects: await readObjects(client, ALLOWED_EXTENSIONS),
     checks: await rows<Check>(client, CHECKS, [[...tables.keys()]]),
     firstLabels,
+    enums,
   };
 }
 
 function firstLabelOf(oid: number, types: ReadonlyMap<number, TypeRow>): string | null {
   const type = types.get(oid);
   return type?.kind === 'd' ? firstLabelOf(type.inner, types) : (type?.firstLabel ?? null);
+}
+
+function enumIn(oid: number, types: ReadonlyMap<number, TypeRow>): TableName | null {
+  const type = types.get(oid);
+  if (!type || type.kind === 'e') return type ? { schema: type.schema, name: type.name } : null;
+  return type.inner === 0 ? null : enumIn(type.inner, types);
 }

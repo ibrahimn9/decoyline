@@ -39,6 +39,8 @@ export interface MaskedColumn {
   /** Part of a set of columns that must not repeat. */
   unique: boolean;
   firstLabel: string | null;
+  /** Labels of its enum that have another name in the copy, because nobody decided (BR-14). */
+  labels?: ReadonlyMap<string, string>;
   treatment: ColumnTreatment;
 }
 
@@ -107,6 +109,18 @@ export function maskTable(
   };
 
   const writers = table.columns.map((column) => {
+    const write = writerOf(column);
+    const { labels } = column;
+    if (!labels) return write;
+    const rename = inside(
+      column.type,
+      each((label) => labels.get(label) ?? label),
+    );
+    const nobody: Cell[] = [];
+    return (rows: Rows, first: number) => rename(write(rows, first), nobody);
+  });
+
+  function writerOf(column: MaskedColumn): (rows: Rows, first: number) => Cell[] {
     const { name, treatment } = column;
     const blank = blankOf(column);
     const blankAt = (row: number) => {
@@ -117,11 +131,10 @@ export function maskTable(
       treatment.do === 'leave_out' ||
       (treatment.do === 'mask' && treatment.mask.kind === 'blank')
     ) {
-      return (rows: Rows, first: number) =>
-        guard(name, () => rows.map((_, i) => blankAt(first + i)));
+      return (rows, first) => guard(name, () => rows.map((_, i) => blankAt(first + i)));
     }
     const at = position(name);
-    if (treatment.do === 'keep') return (rows: Rows) => rows.map((row) => row[at] ?? null);
+    if (treatment.do === 'keep') return (rows) => rows.map((row) => row[at] ?? null);
 
     const { mask, key } = treatment;
     const loss = { values: 0, keys: 0 };
@@ -140,7 +153,7 @@ export function maskTable(
         : (table.basedOn.get(mask.basedOn) ?? null);
     const aboutAt = about?.columns.map(position) ?? [];
     const apply = inside(column.type, items);
-    return (rows: Rows, first: number) =>
+    return (rows, first) =>
       guard(name, () => {
         const fakes = apply(
           rows.map((row) => row[at] ?? null),
@@ -151,7 +164,7 @@ export function maskTable(
           fake === null && (rows[i]?.[at] ?? null) !== null ? blankAt(first + i) : fake,
         );
       });
-  });
+  }
 
   let done = 0;
   return {

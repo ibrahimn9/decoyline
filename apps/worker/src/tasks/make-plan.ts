@@ -1,6 +1,6 @@
 import { failPlan, findSource, finishPlan, readSliceRules, startPlan } from '@decoyline/db';
 import type { StoredSliceRules } from '@decoyline/db';
-import { columnId, makePlan } from '@decoyline/engine/plan';
+import { columnId, makePlan, objectRuleKey } from '@decoyline/engine/plan';
 import type { SliceRules } from '@decoyline/engine/plan';
 import { openRowKeys } from '@decoyline/runtime/secrets';
 
@@ -53,7 +53,7 @@ async function openRules(
   sourceId: string,
   stored: StoredSliceRules,
 ): Promise<SliceRules> {
-  const { rootTableId, root, share, sealedAlwaysInclude, columns, links } = stored;
+  const { rootTableId, root, share, sealedAlwaysInclude, columns, links, objects } = stored;
   return {
     root,
     share,
@@ -65,5 +65,8 @@ async function openRules(
       columns.map(({ schema, table, column, ...rule }) => [columnId(schema, table, column), rule]),
     ),
     links,
+    objects: new Map(
+      objects.map(({ kind, identity, ...rule }) => [objectRuleKey(kind, identity), rule]),
+    ),
   };
 }

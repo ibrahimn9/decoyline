@@ -67,7 +67,7 @@ export async function withOpenSource<T>(
         ...(tlsAuthority === null ? {} : { authority: tlsAuthority }),
       },
       (session) => work(session, maskKey),
-      signal ? AbortSignal.any([signal, tooLong]) : tooLong,
+      { signal: signal ? AbortSignal.any([signal, tooLong]) : tooLong },
     );
   } catch (error) {
     if (!tooLong.aborted || signal?.aborted) throw error;

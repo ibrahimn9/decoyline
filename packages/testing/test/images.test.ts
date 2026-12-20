@@ -13,6 +13,12 @@ it('tests run on the same PostgreSQL as the dev stack', () => {
   expect(images).toEqual([IMAGES[DEFAULT_MAJOR]]);
 });
 
+it('pg_dump of development has the same versions', () => {
+  const script = readFileSync(new URL('../../../infra/pg-tools/run.sh', import.meta.url), 'utf8');
+  const images = [...script.matchAll(/image=(\S+)/g)].map(([, image]) => image);
+  expect(images).toEqual(Object.values(IMAGES));
+});
+
 it('reads the list of versions to test', () => {
   expect(testedMajors('')).toEqual([18]);
   expect(testedMajors('15,19')).toEqual([15, 19]);

@@ -1,10 +1,25 @@
 export { VALUE_FORMATS } from './formats.ts';
 export { findAccountProblems } from './account.ts';
 export type { AccountProblem } from './account.ts';
-export { NEWEST_VERSION, OLDEST_VERSION, SourceError, withSource } from './source.ts';
-export type { SourceAddress, SourceErrorCode, SourceSession, TlsMode } from './source.ts';
+export {
+  NEWEST_VERSION,
+  OLDEST_VERSION,
+  SourceError,
+  shareSnapshot,
+  withSource,
+} from './source.ts';
+export type {
+  SourceOptions,
+  SourceAddress,
+  SourceErrorCode,
+  SourceSession,
+  TlsMode,
+} from './source.ts';
 export type { Definition } from './definitions.ts';
 export type { NotCopied } from './not-copied.ts';
+export { leaveOut, nameKey } from './leave-out.ts';
+export type { LeftOut, LeftOutObject, TableChange } from './leave-out.ts';
+export type { SchemaObjects } from './objects.ts';
 export { readStructure } from './read.ts';
 export type { Check, Column, Link, Structure, Table, TableName } from './read.ts';
 export { sampleColumn } from './sample.ts';

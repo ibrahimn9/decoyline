@@ -80,16 +80,16 @@ const BUILT_IN: Readonly<Record<string, Family>> = {
 
 /**
  * Extensions a copy may have (BR-15): they ship with PostgreSQL, and none opens a connection,
- * reads the server's files or runs jobs. Anything else is left out and listed.
+ * reads the server's files or runs jobs. An ordinary account can create them: `bloom` and
+ * `earthdistance` need a superuser, which the account of the copies server isn't. Anything else is
+ * left out and listed.
  */
 export const ALLOWED_EXTENSIONS: ReadonlySet<string> = new Set([
-  'bloom',
   'btree_gin',
   'btree_gist',
   'citext',
   'cube',
   'dict_int',
-  'earthdistance',
   'fuzzystrmatch',
   'hstore',
   'intarray',

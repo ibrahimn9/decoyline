@@ -1,5 +1,6 @@
 import pg from 'pg';
 
+import { literal, sql } from '../sql/index.ts';
 import { VALUE_FORMATS } from './formats.ts';
 import { findAccountProblems } from './account.ts';
 import type { AccountProblem } from './account.ts';
@@ -67,15 +68,21 @@ export interface SourceSession {
   version: number;
 }
 
+export interface SourceOptions {
+  /** Aborting drops the connection, which makes the running query fail. */
+  signal?: AbortSignal | undefined;
+  /** Reads what another session sees, which must stay open meanwhile (FR-REF-02). */
+  snapshot?: string | undefined;
+}
+
 /**
  * Connects, refuses an unsupported version or an account that can do more than read, and runs
- * `work` inside one read-only snapshot. There is no other way to reach a source. Aborting `signal`
- * drops the connection, which makes the running query fail.
+ * `work` inside one read-only snapshot. There is no other way to reach a source.
  */
 export async function withSource<T>(
   address: SourceAddress,
   work: (session: SourceSession) => Promise<T>,
-  signal?: AbortSignal,
+  { signal, snapshot }: SourceOptions = {},
 ): Promise<T> {
   const client = new pg.Client({
     host: address.host,
@@ -114,6 +121,9 @@ export async function withSource<T>(
       );
     }
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    if (snapshot !== undefined) {
+      await client.query(sql`SET TRANSACTION SNAPSHOT ${literal(snapshot)}`);
+    }
     return await work({ client, version });
   } catch (error) {
     throw queryError(error);
@@ -201,3 +211,9 @@ const QUERY_HINTS: Record<string, string> = {
   '57014': 'it took longer than the time limit',
   '40001': 'the replica cancelled it; try at a quieter time',
 };
+
+/** Names this session's snapshot, so that others read the same moment while it is open. */
+export async function shareSnapshot({ client }: SourceSession): Promise<string> {
+  const { rows } = await client.query<{ name: string }>('SELECT pg_export_snapshot() AS name');
+  return rows[0]?.name ?? '';
+}

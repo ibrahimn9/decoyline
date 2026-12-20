@@ -91,7 +91,7 @@ describe.each(testedMajors())('what a plan says about masks on PostgreSQL %i', (
       const root = { schema: 'public', name: 'people' };
       return makePlan(
         session,
-        { root, share: 100, alwaysInclude: [], links: [], columns },
+        { root, share: 100, alwaysInclude: [], links: [], objects: new Map(), columns },
         { maskKey: Buffer.alloc(32, 7), settings: { language, country: 'FR' } },
       );
     });

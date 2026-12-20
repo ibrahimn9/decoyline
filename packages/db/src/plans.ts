@@ -31,6 +31,7 @@ export interface StoredSliceRules {
     declared: boolean;
     mode: LinkMode | null;
   }[];
+  objects: { kind: string; identity: string; keep: boolean; forPrint: Buffer }[];
 }
 
 /**
@@ -64,7 +65,7 @@ export async function readSliceRules(
 ): Promise<StoredSliceRules | undefined> {
   return inTransaction(pool, async (client) => {
     await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    const { rows } = await client.query<Omit<StoredSliceRules, 'columns' | 'links'>>(
+    const { rows } = await client.query<Omit<StoredSliceRules, 'columns' | 'links' | 'objects'>>(
       `SELECT s.root_table_id AS "rootTableId", s.share::double precision AS share,
               jsonb_build_object('schema', t.schema_name, 'name', t.table_name) AS root,
               s.row_limit::double precision AS "rowLimit",
@@ -90,7 +91,12 @@ export async function readSliceRules(
        WHERE l.source_id = $1 AND (NOT l.declared OR r.mode IS NOT NULL) ORDER BY l.id`,
       [sourceId],
     );
-    return { ...rows[0], columns: columns.rows, links: links.rows };
+    const objects = await client.query<StoredSliceRules['objects'][number]>(
+      `SELECT o.kind, o.identity, r.keep, r.for_print AS "forPrint"
+       FROM object_rules r JOIN source_objects o ON o.id = r.object_id WHERE o.source_id = $1`,
+      [sourceId],
+    );
+    return { ...rows[0], columns: columns.rows, links: links.rows, objects: objects.rows };
   });
 }
 

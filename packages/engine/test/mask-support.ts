@@ -106,7 +106,7 @@ export interface MaskedCopy {
 }
 
 export interface CopyOptions {
-  rules: Omit<SliceRules, 'columns'>;
+  rules: Omit<SliceRules, 'columns' | 'objects'>;
   decide?: (found: Discovery) => Map<string, ColumnRule>;
   /** A new schema for the copy, in the database of `target`. */
   schema: string;
@@ -143,7 +143,7 @@ export async function copyMasked(
   const structure = await readStructure(session);
   const prepared = prepareSlice(structure, all);
   if ('code' in prepared) throw new Error(prepared.message);
-  const masks = prepareMasks(prepared, structure, all);
+  const masks = prepareMasks(prepared, structure, all, { labels: new Map() });
   const problems = [...prepared.problems, ...masks.problems];
   if (problems.length > 0) throw new Error(problems.map(({ message }) => message).join('\n'));
   const { slice } = await chooseSlice(session, prepared, all, maskKey, DEFAULT_LIMITS);

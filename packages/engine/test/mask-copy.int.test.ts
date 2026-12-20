@@ -8,7 +8,7 @@ import { addressOf } from './support.ts';
 import { withSource } from '../src/structure/index.ts';
 import type { SliceRules } from '../src/plan/index.ts';
 
-const RULES: Omit<SliceRules, 'columns'> = {
+const RULES: Omit<SliceRules, 'columns' | 'objects'> = {
   root: { schema: 'crm', name: 'customers' },
   share: 100,
   alwaysInclude: [['873645129']],

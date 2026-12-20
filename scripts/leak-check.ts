@@ -119,7 +119,7 @@ const SLICE = {
       mode: null,
     },
   ],
-} satisfies Omit<SliceRules, 'columns'>;
+} satisfies Omit<SliceRules, 'columns' | 'objects'>;
 
 const readSample = <T>(work: Parameters<typeof withSource<T>>[1]) =>
   withSource(addressOf(source.readerUrl), work);

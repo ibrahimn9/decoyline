@@ -1,9 +1,8 @@
-import { createHmac } from 'node:crypto';
-
 import { KIND_WORDS, kindsInText, suggest } from './detect/index.ts';
 import type { Suggestion } from './detect/index.ts';
 import { pathsToReview } from './mask/index.ts';
 import type { PathToReview } from './mask/index.ts';
+import { definitionPrint } from './plan/definitions.ts';
 import { readStructure, sampleColumn } from './structure/index.ts';
 import type {
   Column,
@@ -92,7 +91,7 @@ export async function discover(
         kind,
         identity,
         reason: `Contains something that looks like ${kinds.map((k) => KIND_WORDS[k]).join(', ')}`,
-        fingerprint: createHmac('sha256', fingerprintKey).update(text).digest(),
+        fingerprint: definitionPrint(fingerprintKey, text),
       };
     }),
   };
