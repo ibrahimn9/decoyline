@@ -60,6 +60,7 @@ function column(name: string, change: Partial<DiscoveredColumn> = {}): Discovere
     generated: false,
     suggestion: { kind: 'plain', confidence: 70, reason: 'Only 3 different values in 90' },
     jsonPaths: null,
+    examples: {},
     ...change,
   };
 }
@@ -404,7 +405,7 @@ describe('decisions (FR-COL-04 to FR-COL-06)', () => {
     const json = { ...column('x').type, family: 'json' as const, base: 'jsonb' };
     await read(
       table('users', [
-        email,
+        { ...email, examples: { email: 'nadia@example.com' } },
         column('profile', {
           type: json,
           suggestion: { kind: 'json', confidence: 80, reason: 'JSON with 1 path' },
@@ -414,22 +415,25 @@ describe('decisions (FR-COL-04 to FR-COL-06)', () => {
       ]),
     );
     const rows = await asAdmin<{ name: string; masks: string[] }>(
-      `SELECT column_name AS name, masks, proposed_mask AS proposal, json_paths AS paths
+      `SELECT column_name AS name, masks, proposed_mask AS proposal, json_paths AS paths,
+              examples
        FROM source_columns WHERE gone_at IS NULL ORDER BY column_name`,
     );
     expect(rows).toEqual([
-      { name: 'computed', masks: [], proposal: null, paths: null },
+      { name: 'computed', masks: [], proposal: null, paths: null, examples: {} },
       {
         name: 'email',
         masks: expect.arrayContaining(['email', 'blank']) as string[],
         proposal: { kind: 'email', options: {} },
         paths: null,
+        examples: { email: 'nadia@example.com' },
       },
       {
         name: 'profile',
         masks: ['json', 'blank'],
         proposal: { kind: 'json', options: {} },
         paths: jsonPaths,
+        examples: {},
       },
     ]);
   });

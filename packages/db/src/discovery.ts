@@ -145,20 +145,21 @@ async function saveColumns(
             ? null
             : suggestMask(rest.suggestion.kind, name, type),
         paths: rest.jsonPaths,
+        examples: rest.examples,
       })),
     ),
   );
   const { rows } = await client.query<{ added: boolean }>(
     `INSERT INTO source_columns (table_id, column_name, type_name, problem, nullable, is_unique,
                                  generated, suggested, confidence, reason, masks, proposed_mask,
-                                 json_paths)
+                                 json_paths, examples)
      SELECT t.id, c.name, c."typeName", c.problem, c.nullable, c."unique", c.generated, c.kind,
             c.confidence, c.reason, ARRAY(SELECT jsonb_array_elements_text(c.masks)),
-            c.proposal, c.paths
+            c.proposal, c.paths, c.examples
      FROM jsonb_to_recordset($2) AS c
        (schema text, "table" text, name text, "typeName" text, problem text, nullable boolean,
         "unique" boolean, generated boolean, kind text, confidence smallint, reason text,
-        masks jsonb, proposal jsonb, paths jsonb)
+        masks jsonb, proposal jsonb, paths jsonb, examples jsonb)
      JOIN source_tables t
        ON t.source_id = $1 AND t.schema_name = c.schema AND t.table_name = c."table"
      ON CONFLICT (table_id, column_name) DO UPDATE
@@ -166,7 +167,8 @@ async function saveColumns(
            nullable = excluded.nullable, is_unique = excluded.is_unique,
            generated = excluded.generated, suggested = excluded.suggested,
            confidence = excluded.confidence, reason = excluded.reason, masks = excluded.masks,
-           proposed_mask = excluded.proposed_mask, json_paths = excluded.json_paths, gone_at = NULL
+           proposed_mask = excluded.proposed_mask, json_paths = excluded.json_paths,
+           examples = excluded.examples, gone_at = NULL
      RETURNING old.id IS NULL OR old.gone_at IS NOT NULL AS added`,
     [sourceId, found],
   );

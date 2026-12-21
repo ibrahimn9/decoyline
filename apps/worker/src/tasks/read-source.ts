@@ -2,7 +2,7 @@ import { findSource, saveDiscovery, saveReadingFailure } from '@decoyline/db';
 import { discover } from '@decoyline/engine/discover';
 import { deriveKey } from '@decoyline/engine/mask';
 
-import { describeFailure, withOpenSource } from '../source.ts';
+import { describeFailure, maskSettingsOf, withOpenSource } from '../source.ts';
 import type { SourceContext } from '../source.ts';
 
 /**
@@ -26,6 +26,10 @@ export async function readSource(
       discover(session, {
         fingerprintKey: deriveKey(maskKey, 'definition'),
         today: now().toISOString().slice(0, 10),
+        settings: maskSettingsOf({
+          language: source.settings.language,
+          country: source.settings.country,
+        }),
       }),
     );
     const changes = await saveDiscovery(pool, sourceId, discovery);

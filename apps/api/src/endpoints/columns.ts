@@ -74,7 +74,7 @@ export const toColumn = (row: ColumnRow): Column => ({
   decided_by: row.decidedBy,
   decided_at: row.decidedAt?.toISOString() ?? null,
   json_paths: row.jsonPaths,
-  example_fake: null,
+  examples: row.examples,
 });
 
 const toRule = (rule: StoredColumnRule) => ({
@@ -143,7 +143,7 @@ export const columnEndpoints = [
   endpoint({
     method: 'GET',
     path: '/v1/sources/:id/columns',
-    summary: 'Columns with state, suggestion and an example fake',
+    summary: 'Columns with state, suggestion and example fakes',
     access: 'developer',
     scope: 'source',
     params: byId,

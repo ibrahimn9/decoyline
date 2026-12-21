@@ -73,6 +73,7 @@ describe('copies (LLD 6 §2-3, FR-CPY)', () => {
       state: 'requested',
       owner_id: ids.ada,
       token_id: null,
+      owner_name: 'ada',
       shared: false,
       connection: { host: 'copies.test', port: 5432 },
     });

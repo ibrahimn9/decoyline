@@ -16,6 +16,8 @@ export interface RefreshListed {
   waitingColumns: number;
   startedBy: string | null;
   tokenId: string | null;
+  /** The person or the token; null for the schedule. */
+  starterName: string | null;
   createdAt: Date;
   finishedAt: Date | null;
   errorStep: string | null;
@@ -23,6 +25,8 @@ export interface RefreshListed {
   cancelRequested: boolean;
   withdrawnReason: string | null;
   checkPassed: boolean | null;
+  /** Counted by the leak check. */
+  rows: number | null;
 }
 
 export interface RefreshTableRow {
@@ -37,6 +41,9 @@ const LISTED = sql`f.id, f.source_id AS "sourceId", f.state, f.step,
   f.rules_version AS "rulesVersion", f.data_as_of AS "dataAsOf",
   f.size_bytes::double precision AS "sizeBytes", f.waiting_columns AS "waitingColumns",
   f.started_by AS "startedBy", f.token_id AS "tokenId", f.created_at AS "createdAt",
+  coalesce((SELECT p.name FROM people p WHERE p.id = f.started_by),
+           (SELECT a.name FROM api_tokens a WHERE a.id = f.token_id)) AS "starterName",
+  (SELECT (k.report ->> 'rows')::double precision FROM checks k WHERE k.refresh_id = f.id) AS "rows",
   f.finished_at AS "finishedAt", f.error_step AS "errorStep", f.error_message AS "errorMessage",
   f.cancel_requested_at IS NOT NULL AS "cancelRequested", f.withdrawn_reason AS "withdrawnReason",
   (SELECT k.passed FROM checks k WHERE k.refresh_id = f.id) AS "checkPassed"`;

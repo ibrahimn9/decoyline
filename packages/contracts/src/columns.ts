@@ -54,8 +54,8 @@ export const columnSchema = z.strictObject({
   decided_by: idSchema.nullable(),
   decided_at: timeSchema.nullable(),
   json_paths: z.array(z.strictObject({ path: z.string(), kind: z.string().nullable() })).nullable(),
-  /** TODO(M7): made from a fixed sample word, never from the column. */
-  example_fake: z.string().nullable(),
+  /** For each kind that has one, how its fake looks. Made from an invented value (ADR-027). */
+  examples: z.record(z.string(), z.string()),
 });
 export type Column = z.infer<typeof columnSchema>;
 

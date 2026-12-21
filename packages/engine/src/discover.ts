@@ -1,8 +1,9 @@
 import { KIND_WORDS, kindsInText, suggest } from './detect/index.ts';
 import type { Suggestion } from './detect/index.ts';
 import { pathsToReview } from './mask/index.ts';
-import type { PathToReview } from './mask/index.ts';
+import type { MaskSettings, PathToReview } from './mask/index.ts';
 import { definitionPrint } from './plan/definitions.ts';
+import { exampleFakes } from './plan/examples.ts';
 import { readStructure, sampleColumn } from './structure/index.ts';
 import type {
   Column,
@@ -17,6 +18,8 @@ export interface DiscoveredColumn extends Column {
   suggestion: Suggestion;
   /** Null: not JSON, or JSON whose keys are data. */
   jsonPaths: PathToReview[] | null;
+  /** How each kind of fake looks here. Made without the column's values (ADR-027). */
+  examples: ReturnType<typeof exampleFakes>;
 }
 
 export interface DiscoveredTable extends Omit<Table, 'columns'> {
@@ -45,12 +48,14 @@ export interface DiscoverOptions {
   fingerprintKey: Buffer;
   /** `YYYY-MM-DD` */
   today: string;
+  /** Language and country of the examples. */
+  settings?: MaskSettings;
 }
 
 /** Reads the structure, samples each column and suggests what it holds (LLD 2 §2 to §5). */
 export async function discover(
   session: SourceSession,
-  { fingerprintKey, today }: DiscoverOptions,
+  { fingerprintKey, today, settings = { language: 'en', country: null } }: DiscoverOptions,
 ): Promise<Discovery> {
   const structure = await readStructure(session);
   const keys = keyColumns(structure);
@@ -74,7 +79,12 @@ export async function discover(
       });
       if (problem !== null) suggestion.reason += `; ${problem}`;
       const jsonPaths = suggestion.kind === 'json' ? pathsToReview(values) : null;
-      columns.push({ ...column, suggestion, jsonPaths });
+      columns.push({
+        ...column,
+        suggestion,
+        jsonPaths,
+        examples: exampleFakes({ ...column, suggestion }, settings),
+      });
     }
     tables.push({ ...table, columns });
   }

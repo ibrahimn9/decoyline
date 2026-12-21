@@ -58,6 +58,7 @@ export function toSource(view: SourceView, role: SourceRole | 'admin'): Source {
       data_as_of: iso(latest.dataAsOf),
       finished_at: iso(latest.finishedAt),
     },
+    schedule: view.schedule,
     role,
     created_at: view.createdAt.toISOString(),
     ...(role === 'admin' && {
@@ -70,7 +71,6 @@ export function toSource(view: SourceView, role: SourceRole | 'admin'): Source {
         has_tls_authority: address.tlsAuthority !== null,
       },
       settings: view.settings,
-      schedule: view.schedule,
     }),
   };
 }

@@ -105,6 +105,8 @@ export const sourceSchema = z.strictObject({
       finished_at: timeSchema.nullable(),
     })
     .nullable(),
+  /** When refreshes start by themselves, as cron in UTC; null: only by hand. */
+  schedule: z.string().nullable(),
   role: z.enum([...roleSchema.options, 'admin']),
   created_at: timeSchema,
   /** For admins only. */
@@ -113,7 +115,6 @@ export const sourceSchema = z.strictObject({
     .omit({ tls_authority: true })
     .optional(),
   settings: sourceSettingsSchema.optional(),
-  schedule: z.string().nullable().optional(),
 });
 export type Source = z.infer<typeof sourceSchema>;
 

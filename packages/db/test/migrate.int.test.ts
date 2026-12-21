@@ -28,6 +28,7 @@ const ALL = [
   '0014_refresh_tokens.sql',
   '0015_idempotency.sql',
   '0016_default_limits.sql',
+  '0017_examples.sql',
 ];
 
 let server: MetaServer;
@@ -80,7 +81,7 @@ describe('migrate (tech spec §3)', () => {
     await expect(run(edited)).rejects.toThrow('0001_schema.sql was edited after it ran');
 
     const older = await changedMigrations((path) => rm(join(path, ALL.at(-1) ?? '')));
-    await expect(run(older)).rejects.toThrow(/has 0016_default_limits\.sql, but this version/);
+    await expect(run(older)).rejects.toThrow(/has 0017_examples\.sql, but this version/);
   });
 
   it('keeps nothing of a failed migration', async () => {

@@ -30,6 +30,8 @@ export const refreshSchema = z.strictObject({
   /** Who started it. Neither a person nor a token: the schedule. */
   started_by: idSchema.nullable(),
   token_id: idSchema.nullable(),
+  /** The name of that person or token; null for the schedule. */
+  starter_name: z.string().nullable(),
   created_at: timeSchema,
   finished_at: timeSchema.nullable(),
   /** Names the step, table and column, never a value (FR-REF-07). */
@@ -38,6 +40,8 @@ export const refreshSchema = z.strictObject({
   withdrawn_reason: z.string().nullable(),
   /** Null until the leak check ran. */
   check_passed: z.boolean().nullable(),
+  /** Rows of the copies made from it, counted by the leak check. */
+  rows: z.number().int().nullable(),
 });
 export type Refresh = z.infer<typeof refreshSchema>;
 

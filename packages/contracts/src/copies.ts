@@ -20,10 +20,14 @@ export const copySchema = z.strictObject({
   shared: z.boolean(),
   owner_id: idSchema.nullable(),
   token_id: idSchema.nullable(),
+  /** The name of the person or of the token. */
+  owner_name: z.string(),
   refresh_id: idSchema.nullable(),
   /** How old its data is: when the source was read (BR-40). */
   data_as_of: timeSchema.nullable(),
   size_bytes: z.number().int().nullable(),
+  /** Rows it started with. */
+  rows: z.number().int().nullable(),
   expires_at: timeSchema,
   created_at: timeSchema,
   /** Why it is closed or failed, in our words. */

@@ -31,9 +31,11 @@ describe('columns, objects, slice, links and plans (LLD 6 §2)', () => {
   ) => {
     const id = await one(
       `INSERT INTO source_columns (table_id, column_name, type_name, nullable, is_unique, generated,
-                                   suggested, confidence, reason, masks, proposed_mask, json_paths)
+                                   suggested, confidence, reason, masks, proposed_mask, json_paths,
+                                   examples)
        VALUES ($1, $2, $3, $4, false, false, $5, 90, 'The name says so.', $6,
-               CASE WHEN $5 = 'email' THEN '{"kind": "email", "options": {}}'::jsonb END, $7)
+               CASE WHEN $5 = 'email' THEN '{"kind": "email", "options": {}}'::jsonb END, $7,
+               CASE WHEN $5 = 'email' THEN '{"email": "nadia@example.com"}'::jsonb ELSE '{}' END)
        RETURNING id`,
       [
         tableId,
@@ -132,7 +134,7 @@ describe('columns, objects, slice, links and plans (LLD 6 §2)', () => {
       decided_by: null,
       decided_at: null,
       json_paths: null,
-      example_fake: null,
+      examples: { email: 'nadia@example.com' },
     });
     const json = await send(`/v1/sources/${sourceId}/columns?kind=json`);
     expect(json.body?.items).toEqual([
@@ -415,6 +417,9 @@ describe('columns, objects, slice, links and plans (LLD 6 §2)', () => {
         }),
       ],
     );
+    const list = await send(`/v1/sources/${sourceId}/plans?limit=1`);
+    expect(list.body?.items).toEqual([expect.objectContaining({ id: first.body?.id })]);
+    expect(list.body?.next).toBe(first.body?.id);
     const done = await send(`/v1/plans/${String(first.body?.id)}`);
     expect(done.body).toMatchObject({
       state: 'done',

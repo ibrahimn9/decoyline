@@ -272,7 +272,7 @@ function sharedKey(
 }
 
 /** The most characters a column holds. A `name` has 63 bytes, and a letter can take two. */
-function roomOf({ type: { base, modifier } }: Column): number {
+export function roomOf({ type: { base, modifier } }: Pick<Column, 'type'>): number {
   if (base === 'name') return 31;
   return (base === 'varchar' || base === 'bpchar') && modifier >= 4 ? modifier - 4 : Infinity;
 }

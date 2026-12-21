@@ -18,6 +18,7 @@ import {
   findPlan,
   findSlice,
   listLinks,
+  listPlans,
   removeLink,
   requestPlan,
   saveSlice,
@@ -242,6 +243,20 @@ export const sliceEndpoints = [
         params.id,
       );
       return undefined;
+    },
+  }),
+  endpoint({
+    method: 'GET',
+    path: '/v1/sources/:id/plans',
+    summary: 'Plans, the newest first',
+    access: 'reviewer',
+    scope: 'source',
+    params: byId,
+    query: pageQuerySchema,
+    answer: pageSchema(planSchema),
+    handle: async ({ deps, query, sourceId }) => {
+      const page = await listPlans(deps.pool, sourceId ?? '', query);
+      return { items: page.items.map(toPlan), next: page.next };
     },
   }),
   endpoint({

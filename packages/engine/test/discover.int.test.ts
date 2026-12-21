@@ -104,6 +104,13 @@ describe.each(testedMajors())('discover on PostgreSQL %i (LLD 2 §4, §5)', (maj
     expect(columns.find(({ name }) => name === 'email')?.jsonPaths).toBeNull();
   });
 
+  it('shows an example of the fakes that fit a column (FR-COL-07)', () => {
+    const columns = found.tables.flatMap((table) => table.columns);
+    const email = columns.find(({ name }) => name === 'email');
+    expect(email?.examples.email).toMatch(/@example\.com$/);
+    expect(columns.find(({ name }) => name === 'profile')?.examples).toEqual({});
+  });
+
   it('returns no original value at all (BR-31)', () => {
     expect(CANARIES.length).toBeGreaterThan(100);
     expect(searchText(JSON.stringify(found), 'discovery')).toEqual([]);

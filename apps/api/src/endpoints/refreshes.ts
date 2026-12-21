@@ -44,12 +44,14 @@ const toRefresh = (row: RefreshListed): Refresh => ({
   waiting_columns: row.waitingColumns,
   started_by: row.startedBy,
   token_id: row.tokenId,
+  starter_name: row.starterName,
   created_at: row.createdAt.toISOString(),
   finished_at: iso(row.finishedAt),
   error: row.errorMessage === null ? null : { step: row.errorStep, message: row.errorMessage },
   cancel_requested: row.cancelRequested,
   withdrawn_reason: row.withdrawnReason,
   check_passed: row.checkPassed,
+  rows: row.rows,
 });
 
 const toDetail = (row: RefreshListed & { tables: RefreshTableRow[] }): RefreshDetail => ({

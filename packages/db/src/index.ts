@@ -108,6 +108,7 @@ export {
   listColumns,
   listLinks,
   listObjects,
+  listPlans,
   listTables,
   rulesState,
 } from './structure-api.ts';

@@ -70,6 +70,7 @@ export interface ColumnRow {
   decidedBy: string | null;
   decidedAt: Date | null;
   jsonPaths: { path: string; kind: string | null }[] | null;
+  examples: Record<string, string>;
 }
 
 export interface ColumnFilter {
@@ -84,7 +85,7 @@ const COLUMN = sql`c.id, c.table_id AS "tableId",
   c.suggested, c.confidence::integer AS confidence, c.reason, c.masks,
   c.proposed_mask AS "proposedMask", r.mask_kind AS "maskKind", r.options,
   r.reason AS "ruleReason", r.name_hits_reason AS "nameHitsReason", r.decided_by AS "decidedBy",
-  r.decided_at AS "decidedAt", c.json_paths AS "jsonPaths"`;
+  r.decided_at AS "decidedAt", c.json_paths AS "jsonPaths", c.examples`;
 
 /** Columns of a source that are still there, with their decision (FR-COL-01). */
 export async function listColumns(
@@ -300,4 +301,19 @@ export async function findPlan(pool: pg.Pool, planId: string): Promise<PlanRow |
     [planId],
   );
   return rows[0];
+}
+
+/** The plans of a source, the newest first: the slice screen shows the last count (FR-SLC-07). */
+export async function listPlans(
+  pool: pg.Pool,
+  sourceId: string,
+  page: PageRequest,
+): Promise<Page<PlanRow>> {
+  const { rows } = await pool.query<PlanRow>(
+    `SELECT id, state, created_at AS "createdAt", finished_at AS "finishedAt", error, result
+     FROM plans WHERE source_id = $1 AND ($2::uuid IS NULL OR id < $2)
+     ORDER BY id DESC LIMIT $3`,
+    [sourceId, page.after ?? null, page.limit + 1],
+  );
+  return pageOf(rows, page.limit);
 }

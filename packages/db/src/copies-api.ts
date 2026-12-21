@@ -12,9 +12,13 @@ export interface CopyRow {
   shared: boolean;
   ownerId: string | null;
   tokenId: string | null;
+  /** The person, or the token. */
+  ownerName: string;
   refreshId: string | null;
   dataAsOf: Date | null;
   sizeBytes: number | null;
+  /** Of the refresh it was made from: people change their copies afterwards. */
+  rows: number | null;
   expiresAt: Date;
   createdAt: Date;
   why: string | null;
@@ -25,6 +29,9 @@ export interface CopyRow {
 
 const COPY = sql`c.id, c.source_id AS "sourceId", c.name, c.state, c.shared,
   c.owner_id AS "ownerId", c.token_id AS "tokenId", c.refresh_id AS "refreshId",
+  coalesce((SELECT p.name FROM people p WHERE p.id = c.owner_id),
+           (SELECT a.name FROM api_tokens a WHERE a.id = c.token_id), '') AS "ownerName",
+  (SELECT (k.report ->> 'rows')::double precision FROM checks k WHERE k.refresh_id = f.id) AS "rows",
   f.data_as_of AS "dataAsOf", c.size_bytes::double precision AS "sizeBytes",
   c.expires_at AS "expiresAt", c.created_at AS "createdAt", c.why,
   c.reset_requested_at IS NOT NULL AS "resetRequested", c.database_name AS database,

@@ -885,7 +885,7 @@
     },
     "/v1/sources/{id}/columns": {
       "get": {
-        "summary": "Columns with state, suggestion and an example fake",
+        "summary": "Columns with state, suggestion and example fakes",
         "description": "Needs the developer role. A token may not call it.",
         "security": [{ "session": [] }],
         "parameters": [
@@ -1499,6 +1499,50 @@
       }
     },
     "/v1/sources/{id}/plans": {
+      "get": {
+        "summary": "Plans, the newest first",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Plan" } },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
       "post": {
         "summary": "Count rows without copying",
         "description": "Needs the reviewer role. A token may not call it.",
@@ -2431,7 +2475,11 @@
               { "type": "null" }
             ]
           },
-          "example_fake": { "type": ["string", "null"] }
+          "examples": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": { "type": "string" }
+          }
         },
         "required": [
           "id",
@@ -2453,7 +2501,7 @@
           "decided_by",
           "decided_at",
           "json_paths",
-          "example_fake"
+          "examples"
         ],
         "additionalProperties": false
       },
@@ -2526,9 +2574,16 @@
           "shared": { "type": "boolean" },
           "owner_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
           "token_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "owner_name": { "type": "string" },
           "refresh_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
           "data_as_of": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
           "size_bytes": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "rows": {
             "anyOf": [
               { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
               { "type": "null" }
@@ -2563,9 +2618,11 @@
           "shared",
           "owner_id",
           "token_id",
+          "owner_name",
           "refresh_id",
           "data_as_of",
           "size_bytes",
+          "rows",
           "expires_at",
           "created_at",
           "why",
@@ -3096,6 +3153,7 @@
           },
           "started_by": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
           "token_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "starter_name": { "type": ["string", "null"] },
           "created_at": { "$ref": "#/components/schemas/Time" },
           "finished_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
           "error": {
@@ -3114,7 +3172,13 @@
           },
           "cancel_requested": { "type": "boolean" },
           "withdrawn_reason": { "type": ["string", "null"] },
-          "check_passed": { "type": ["boolean", "null"] }
+          "check_passed": { "type": ["boolean", "null"] },
+          "rows": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          }
         },
         "required": [
           "id",
@@ -3127,12 +3191,14 @@
           "waiting_columns",
           "started_by",
           "token_id",
+          "starter_name",
           "created_at",
           "finished_at",
           "error",
           "cancel_requested",
           "withdrawn_reason",
-          "check_passed"
+          "check_passed",
+          "rows"
         ],
         "additionalProperties": false
       },
@@ -3162,6 +3228,7 @@
           },
           "started_by": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
           "token_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "starter_name": { "type": ["string", "null"] },
           "created_at": { "$ref": "#/components/schemas/Time" },
           "finished_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
           "error": {
@@ -3181,6 +3248,12 @@
           "cancel_requested": { "type": "boolean" },
           "withdrawn_reason": { "type": ["string", "null"] },
           "check_passed": { "type": ["boolean", "null"] },
+          "rows": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
           "tables": {
             "type": "array",
             "items": {
@@ -3224,12 +3297,14 @@
           "waiting_columns",
           "started_by",
           "token_id",
+          "starter_name",
           "created_at",
           "finished_at",
           "error",
           "cancel_requested",
           "withdrawn_reason",
           "check_passed",
+          "rows",
           "tables"
         ],
         "additionalProperties": false
@@ -3542,6 +3617,7 @@
               { "type": "null" }
             ]
           },
+          "schedule": { "type": ["string", "null"] },
           "role": { "type": "string", "enum": ["developer", "reviewer", "admin"] },
           "created_at": { "$ref": "#/components/schemas/Time" },
           "address": {
@@ -3557,8 +3633,7 @@
             "required": ["host", "port", "database", "username", "tls_mode", "has_tls_authority"],
             "additionalProperties": false
           },
-          "settings": { "$ref": "#/components/schemas/SourceSettings" },
-          "schedule": { "type": ["string", "null"] }
+          "settings": { "$ref": "#/components/schemas/SourceSettings" }
         },
         "required": [
           "id",
@@ -3569,6 +3644,7 @@
           "read_error",
           "waiting",
           "latest_refresh",
+          "schedule",
           "role",
           "created_at"
         ],

@@ -47,6 +47,7 @@ const EXPECTED = [
   'POST /v1/sources/:id/links reviewer by source',
   'PUT /v1/links/:id/rule reviewer by link',
   'DELETE /v1/links/:id reviewer by link',
+  'GET /v1/sources/:id/plans reviewer by source',
   'POST /v1/sources/:id/plans reviewer by source',
   'GET /v1/plans/:id reviewer by plan',
   'POST /v1/sources/:id/refreshes reviewer+token by source',
