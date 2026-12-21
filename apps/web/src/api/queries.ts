@@ -127,7 +127,7 @@ export const useCopies = (id: string) =>
         : LATER,
   });
 
-/** The last ones only: the list of a year is long, and Proof pages through it. */
+/** The last 50. Older ones are in the history. */
 export const useRefreshes = (id: string) =>
   useQuery({
     queryKey: about(id, 'refreshes'),
