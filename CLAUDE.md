@@ -40,7 +40,7 @@ Order of authority (higher wins):
 
 The safety rules in §6 stand above every document except Ibrahim's explicit decision, recorded in an ADR.
 
-**The design is approved** (2026-12-20): ADR-001 to ADR-025 are *Accepted*. A later ADR marked *Proposed* is not approved yet. If a document is missing something you need, don't guess and don't code around it: write the proposal and ask Ibrahim.
+**The design is approved** (2026-12-20): ADR-001 to ADR-026 are *Accepted*. A later ADR marked *Proposed* is not approved yet. If a document is missing something you need, don't guess and don't code around it: write the proposal and ask Ibrahim.
 
 | You are working on | Read first |
 |---|---|
@@ -60,10 +60,7 @@ Design folders stay where they are. Don't create a `docs/` copy of them.
 
 ### Phase A: design (done)
 
-Ibrahim approved all documents on 2026-12-20, with the recommended answers to Q1–Q5 in `requirements/05`. Two things are left for later:
-
-1. Draw the missing screens listed at the end of `05-ui-ux/04-screen-blueprints.md`, just before M7.
-2. Check that the name "Decoyline" is free (Q5), before publishing.
+Ibrahim approved all documents on 2026-12-20, with the recommended answers to Q1–Q5 in `requirements/05`. The screens that were missing were written as blueprints just before M7. One thing is left for later: check that the name "Decoyline" is free (Q5), before publishing.
 
 ### Phase B: build (we are here)
 
