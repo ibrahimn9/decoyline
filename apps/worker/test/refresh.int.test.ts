@@ -4,7 +4,7 @@ import { cancelRefresh, requestRefresh } from '@decoyline/db';
 import type { LeakReport } from '@decoyline/engine/check';
 import { columnId } from '@decoyline/engine/plan';
 import { quoteIdent, sql } from '@decoyline/engine/sql';
-import { searchDatabase, searchText, withClient } from '@decoyline/testing';
+import { searchDatabase, searchText, urlFor, withClient } from '@decoyline/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Harness } from './support.ts';
@@ -264,6 +264,48 @@ describe('a refresh as a job (LLD 5 §1)', () => {
     expect(row).toMatchObject({ state: 'failed', errorStep: 'choose', report: null });
     expect(row.error).toMatch(/more in the plan\.$/);
     await onlyReleased();
+  });
+
+  it('reads the structure again, so a new column is left out and waits (FR-SRC-05, FR-COL-03)', async () => {
+    await withClient(at.source.adminUrl, (admin) =>
+      admin.query("ALTER TABLE crm.exports ADD COLUMN nickname text DEFAULT 'CANARY-new-column'"),
+    );
+    const waiting = async (id: string) => {
+      const { rows } = await at.api.query<{ waiting: number }>(
+        'SELECT waiting_columns AS waiting FROM refreshes WHERE id = $1',
+        [id],
+      );
+      return rows[0]?.waiting ?? 0;
+    };
+    const find = () =>
+      at.api.query<{ state: string }>(
+        `SELECT r.state FROM source_columns c JOIN column_rules r ON r.column_id = c.id
+         JOIN source_tables t ON t.id = c.table_id
+         WHERE t.source_id = $1 AND c.column_name = 'nickname'`,
+        [sourceId],
+      );
+    expect((await find()).rows).toEqual([]);
+    await at.start();
+    const id = await request();
+    const before = await waiting(id);
+    const row = await ended(id);
+    expect(row).toMatchObject({ state: 'released', error: null });
+    expect((await find()).rows).toEqual([{ state: 'needs_review' }]);
+    expect(await waiting(id)).toBe(before + 1);
+    const inMaster = await withClient(at.copies.adminUrl, async (admin) => {
+      const name = quoteIdent(row.master ?? '');
+      await admin.query(sql`ALTER DATABASE ${name} WITH ALLOW_CONNECTIONS true`);
+      try {
+        return await withClient(
+          urlFor(at.copies.adminUrl, { database: row.master ?? '' }),
+          async (master) =>
+            (await master.query('SELECT FROM crm.exports WHERE nickname IS NOT NULL')).rowCount,
+        );
+      } finally {
+        await admin.query(sql`ALTER DATABASE ${name} WITH ALLOW_CONNECTIONS false`);
+      }
+    });
+    expect(inMaster).toBe(0);
   });
 
   it('only reports a master it has no record of', async () => {

@@ -38,6 +38,7 @@ export {
   recordBeat,
   recordPlan,
   recordStep,
+  recordWaiting,
   RequestError,
   requestRefresh,
   retireMasters,

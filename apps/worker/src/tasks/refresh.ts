@@ -6,6 +6,7 @@ import {
   recordBeat,
   recordPlan,
   recordStep,
+  recordWaiting,
   startRefresh,
 } from '@decoyline/db';
 import type { RefreshRow } from '@decoyline/db';
@@ -16,6 +17,7 @@ import type { RefreshResult, RefreshStep } from '@decoyline/engine/refresh';
 import type { CopiesContext } from '../copies.ts';
 import type { NoRoomError } from '../room.ts';
 import { openRules } from '../rules.ts';
+import { readSource } from './read-source.ts';
 import { describeFailure, limitsOf, maskSettingsOf, openSource, tooLongFor } from '../source.ts';
 
 /** Often enough to stop within 10 seconds of being asked to (FR-REF-04). */
@@ -114,6 +116,11 @@ class RefreshJob {
     try {
       // Before production is read: is there any room at all?
       (await room.reserve(server, 0))();
+      const signal = AbortSignal.any([this.#stop.signal, tooLong.signal, full.signal]);
+      // What is new since last time waits for a decision, and is left out below (FR-SRC-05). If
+      // this fails, it is written down, and so does the refresh, which says why.
+      await readSource(this.#context, sourceId, signal);
+      await recordWaiting(pool, this.#id);
       return await refreshMaster(
         server,
         this.#master,
@@ -125,7 +132,7 @@ class RefreshJob {
           limits: { rows: stored.rowLimit, keys: limits.keys, fingerprints: limits.fingerprints },
           toolsDirectory,
           connections: limits.connections,
-          signal: AbortSignal.any([this.#stop.signal, tooLong.signal, full.signal]),
+          signal,
         },
         {
           step: async (step: RefreshStep) => {

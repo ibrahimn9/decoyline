@@ -4,6 +4,7 @@ import { sql } from '@decoyline/engine/sql';
 import pg from 'pg';
 
 import type { Decider } from './decisions.ts';
+import { WAITING } from './structure-api.ts';
 import { inTransaction } from './transaction.ts';
 
 export type RequestErrorCode =
@@ -147,6 +148,22 @@ export async function recordStep(
     [refreshId, step, STATES[step]],
   );
   given(rowCount);
+}
+
+/**
+ * After the structure was read again: how many columns wait for a decision, and so are left out
+ * of this refresh (FR-COL-03). When it was asked for, nobody knew about the new ones.
+ */
+export async function recordWaiting(pool: pg.Pool, refreshId: string): Promise<void> {
+  await pool.query(
+    sql`UPDATE refreshes f SET waiting_columns = (
+          SELECT count(*)::integer FROM column_rules r
+          JOIN source_columns c ON c.id = r.column_id
+          JOIN source_tables t ON t.id = c.table_id
+          WHERE t.source_id = f.source_id AND t.gone_at IS NULL AND ${WAITING})
+        WHERE f.id = $1`,
+    [refreshId],
+  );
 }
 
 /** What will be copied, so that progress has an end. */
