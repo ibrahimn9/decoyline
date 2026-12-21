@@ -57,7 +57,7 @@ function refuse(refusal: PeopleRefusal | null): void {
 }
 
 const linkFor = (deps: Deps, token: string) =>
-  new URL(`/invitation#${token}`, deps.settings.PUBLIC_URL).href;
+  new URL(`/welcome#${token}`, deps.settings.PUBLIC_URL).href;
 
 async function invitationOf(deps: Deps, personId: string, token: string) {
   const person = await findPerson(deps.pool, personId);

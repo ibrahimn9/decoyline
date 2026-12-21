@@ -18,7 +18,7 @@ export class ApiClient {
 
   /** Becomes the first admin with the link from the log (ADR-026). */
   static async asFirstAdmin(url: string, log: string): Promise<ApiClient> {
-    const token = /\/welcome#([\w-]+)/.exec(log)?.[1];
+    const token = /\/welcome\?first=1#([\w-]+)/.exec(log)?.[1];
     if (token === undefined) throw new Error('the log of the api has no link for the first admin');
     const client = new ApiClient(url);
     const body = { email: 'ada@example.com', name: 'Ada Example', password: 'invented-password-1' };

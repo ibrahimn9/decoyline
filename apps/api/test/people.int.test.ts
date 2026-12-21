@@ -35,7 +35,7 @@ describe('people (FR-USR-02, FR-USR-03, FR-HIS-01)', () => {
 
   it('invites by link, which works once and lets the person in', async () => {
     const { person, link, expires_at } = await invite('bo@example.test', 'Bo');
-    expect(link).toMatch(/^https:\/\/decoyline\.test\/invitation#[A-Za-z0-9_-]{43}$/);
+    expect(link).toMatch(/^https:\/\/decoyline\.test\/welcome#[A-Za-z0-9_-]{43}$/);
     expect(person).toMatchObject({ email: 'bo@example.test', joined: false, is_admin: false });
     expect(Date.parse(expires_at) - Date.now()).toBeGreaterThan(6.9 * 24 * 3_600_000);
     const joined = await join(link);

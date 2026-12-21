@@ -15,8 +15,8 @@ describe('signing in (FR-USR-01, NFR-SEC-02, NFR-SEC-05)', () => {
 
   it('lets the first admin in with a link from the log, once', async () => {
     const link = await welcomeFirstAdmin(at.deps);
-    expect(link).toMatch(/^https:\/\/decoyline\.test\/welcome#[A-Za-z0-9_-]{43}$/);
-    expect(at.log.filter((line) => line.includes('/welcome#'))).toHaveLength(1);
+    expect(link).toMatch(/^https:\/\/decoyline\.test\/welcome\?first=1#[A-Za-z0-9_-]{43}$/);
+    expect(at.log.filter((line) => line.includes('/welcome?first=1#'))).toHaveLength(1);
     // Another start before it was used: the first link stops working.
     const second = await welcomeFirstAdmin(at.deps);
     const [old, token] = [link, second].map((one) => one?.split('#')[1]);

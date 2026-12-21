@@ -152,7 +152,8 @@ export const sessionEndpoints = [signIn, whoAmI, signOut, useInvitation];
 export async function welcomeFirstAdmin(deps: Deps): Promise<string | null> {
   const token = newSecret();
   if (!(await inviteFirstAdmin(deps.pool, hashOf(token), FIRST_ADMIN_HOURS))) return null;
-  const link = new URL(`/welcome#${token}`, deps.settings.PUBLIC_URL).href;
+  // `first`: the page asks for a name and an email too.
+  const link = new URL(`/welcome?first=1#${token}`, deps.settings.PUBLIC_URL).href;
   deps.logger.warn(
     { link, hours: FIRST_ADMIN_HOURS },
     'nobody can sign in as an admin yet: open this link to become the first one',
