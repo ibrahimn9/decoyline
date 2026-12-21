@@ -153,6 +153,26 @@ describe('sources and tokens (FR-SRC-01, FR-SRC-06, FR-SRC-07, FR-API-02, NFR-SE
     ).toBe(403);
   });
 
+  it('sets, refuses and clears a schedule, and gives a limit back to the default', async () => {
+    const patch = (body: unknown) =>
+      at.send(`/v1/sources/${sourceId}`, { method: 'PATCH', as: admin, body });
+    const set = await patch({ schedule: '0 2 * * 1-5', settings: { copies: 5, minutes: 30 } });
+    expect(set.body).toMatchObject({
+      schedule: '0 2 * * 1-5',
+      settings: { copies: 5, minutes: 30 },
+    });
+    const wrong = await patch({ schedule: '@daily' });
+    expect([wrong.status, wrong.body?.subjects]).toEqual([400, ['schedule']]);
+    const cleared = await patch({ schedule: null, settings: { copies: null } });
+    expect(cleared.body?.schedule).toBeNull();
+    expect(cleared.body?.settings).toEqual(expect.not.objectContaining({ copies: 5 }) as unknown);
+    expect((cleared.body?.settings as Record<string, unknown>).minutes).toBe(30);
+    const [entry] = await at.admin<{ details: unknown }>(
+      `SELECT details FROM history WHERE action = 'source.changed' ORDER BY id DESC LIMIT 1`,
+    );
+    expect(entry?.details).toEqual({ changed: ['settings', 'schedule'] });
+  });
+
   it('says what can’t be copied', async () => {
     await at.admin(
       `UPDATE sources SET not_copied = '[{"kind": "event trigger", "name": "audit", "reason": "needs a superuser"}]'

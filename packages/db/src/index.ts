@@ -122,8 +122,14 @@ export type {
   StoredColumnRule,
   TableRow,
 } from './structure-api.ts';
-export { findCheck, findRefresh, listRefreshes } from './refreshes-api.ts';
-export type { CheckRow, RefreshListed, RefreshTableRow } from './refreshes-api.ts';
+export {
+  findCheck,
+  findRefresh,
+  listRefreshes,
+  scheduledSources,
+  startedBySchedule,
+} from './refreshes-api.ts';
+export type { CheckRow, RefreshListed, RefreshTableRow, ScheduledSource } from './refreshes-api.ts';
 export { claimKey, forgetOldKeys, keepAnswer, releaseKey } from './idempotency.ts';
 export type { KeyClaim } from './idempotency.ts';
 export { findCopy, listCopies } from './copies-api.ts';

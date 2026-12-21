@@ -2,6 +2,7 @@ import { giveUpRefreshes, runJobs, takeWorkerSeat, unlockJobs } from '@decoyline
 import type { JobRunnerOptions } from '@decoyline/db';
 
 import { tidyUp } from './copies.ts';
+import { scheduler } from './schedules.ts';
 import type { CopiesContext } from './copies.ts';
 import { changeMaskKey } from './tasks/change-mask-key.ts';
 import { makeCopy } from './tasks/make-copy.ts';
@@ -30,13 +31,15 @@ export interface WorkerOptions {
   /** How long jobs may finish after `stop()`, before they are aborted. */
   stopWithinMs?: number;
   tidyEveryMs?: number;
+  /** How often to look at the schedules. Often, so that no minute is missed. */
+  scheduleEveryMs?: number;
   /** Another worker may have taken over. Whoever runs this one must end it. */
   onLost: () => void;
 }
 
 export async function startWorker(
   base: Omit<CopiesContext, 'tidy'>,
-  { tidyEveryMs = 60_000, onLost, ...options }: WorkerOptions,
+  { tidyEveryMs = 60_000, scheduleEveryMs = 15_000, onLost, ...options }: WorkerOptions,
 ): Promise<{ stop: () => Promise<void> }> {
   const { pool, logger } = base;
   const leaveSeat = await takeWorkerSeat(pool, {
@@ -54,6 +57,8 @@ export async function startWorker(
   await tidy();
   const context: CopiesContext = { ...base, tidy };
   const tidying = setInterval(() => void tidy(), tidyEveryMs);
+  const schedule = oneAtATime(schedulesOf(base));
+  const scheduling = setInterval(() => void schedule(), scheduleEveryMs);
 
   const run = (concurrency: number, tasks: JobRunnerOptions['tasks']) =>
     runJobs({
@@ -91,10 +96,23 @@ export async function startWorker(
   return {
     stop: async () => {
       clearInterval(tidying);
+      clearInterval(scheduling);
       await Promise.all(lanes.map((lane) => lane.stop()));
       await tidy();
       await leaveSeat();
     },
+  };
+}
+
+/** A schedule that fails now is looked at again at the next tick. */
+function schedulesOf(context: Omit<CopiesContext, 'tidy'>): () => Promise<void> {
+  const look = scheduler(context);
+  return async () => {
+    try {
+      await look();
+    } catch (error) {
+      context.logger.warn({ err: error }, 'could not look at the schedules, trying again later');
+    }
   };
 }
 

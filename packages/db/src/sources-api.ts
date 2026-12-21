@@ -137,6 +137,8 @@ export async function changeSource(
     address?: SourceAddressRow | undefined;
     sealedPassword?: Buffer | undefined;
     settings?: object | undefined;
+    /** Null: no schedule. */
+    schedule?: string | null | undefined;
   },
 ): Promise<void> {
   try {
@@ -147,7 +149,8 @@ export async function changeSource(
            host = coalesce($3, host), port = coalesce($4, port), database = coalesce($5, database),
            username = coalesce($6, username), tls_mode = coalesce($7, tls_mode),
            tls_authority = CASE WHEN $8 THEN $9 ELSE tls_authority END,
-           settings = coalesce($10, settings)
+           settings = coalesce($10, settings),
+           schedule = CASE WHEN $11 THEN $12 ELSE schedule END
          WHERE id = $1`,
         [
           sourceId,
@@ -160,6 +163,8 @@ export async function changeSource(
           address !== undefined,
           address?.tlsAuthority ?? null,
           change.settings ?? null,
+          change.schedule !== undefined,
+          change.schedule ?? null,
         ],
       );
       // Apart: the api may write this column, never read it, not even to keep it as it is.
@@ -174,6 +179,7 @@ export async function changeSource(
         address !== undefined && 'address',
         change.sealedPassword !== undefined && 'password',
         change.settings !== undefined && 'settings',
+        change.schedule !== undefined && 'schedule',
       ].filter((part) => part !== false);
       await client.query(
         `INSERT INTO history (source_id, person_id, action, subject, details)

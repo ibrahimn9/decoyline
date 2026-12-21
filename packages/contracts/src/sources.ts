@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { idSchema, roleSchema, timeSchema } from './common.ts';
+import { scheduleSchema } from './schedule.ts';
 import { limitsShape } from './settings.ts';
 
 /** Limits and fakes of one source (tech spec §4). What is left out has its default. */
@@ -13,6 +14,19 @@ export const sourceSettingsSchema = z.strictObject({
     .optional(),
 });
 export type SourceSettings = z.infer<typeof sourceSettingsSchema>;
+
+const changeSettingsShape = z.strictObject(
+  Object.fromEntries(
+    Object.entries(sourceSettingsSchema.shape).map(([name, field]) => [
+      name,
+      field.unwrap().nullable().optional(),
+    ]),
+  ) as {
+    [K in keyof typeof sourceSettingsSchema.shape]: z.ZodOptional<
+      z.ZodNullable<ReturnType<(typeof sourceSettingsSchema.shape)[K]['unwrap']>>
+    >;
+  },
+);
 
 export const tlsModeSchema = z.enum(['verify-full', 'verify-ca', 'require', 'disable']);
 
@@ -51,7 +65,10 @@ export const changeSourceSchema = z
     tls_mode: tlsModeSchema.optional(),
     tls_authority: addressFields.tls_authority.optional(),
     password: z.string().min(1).max(1000).optional(),
-    settings: sourceSettingsSchema.optional(),
+    /** Each one replaces the one before; null takes it away, so the default applies again. */
+    settings: changeSettingsShape.optional(),
+    /** Five-field cron in UTC; null: refreshes are started by hand only (ADR-026). */
+    schedule: scheduleSchema.nullable().optional(),
   })
   .refine((change) => Object.keys(change).length > 0, 'nothing to change')
   .refine(

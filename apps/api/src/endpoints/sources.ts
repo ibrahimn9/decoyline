@@ -90,6 +90,9 @@ const toToken = (row: TokenRow) => ({
 const seal = (deps: Deps, password: string, address: SourceAddressRow) =>
   sealPassword(deps.settings.SEAL_PUBLIC_KEY, password, address);
 
+const withoutNulls = (settings: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(settings).filter(([, value]) => value !== null));
+
 async function viewOf(deps: Deps, sourceId: string | null): Promise<SourceView> {
   const view = sourceId === null ? undefined : await findSourceView(deps.pool, sourceId);
   if (!view) throw notFound();
@@ -177,7 +180,8 @@ export const sourceEndpoints = [
           address,
           sealedPassword: await seal(deps, body.password, address),
         }),
-        settings: body.settings && { ...before.settings, ...body.settings },
+        settings: body.settings && withoutNulls({ ...before.settings, ...body.settings }),
+        schedule: body.schedule,
       });
       return toSource(await viewOf(deps, before.id), 'admin');
     },

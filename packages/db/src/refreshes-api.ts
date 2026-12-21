@@ -91,3 +91,31 @@ export async function findCheck(pool: pg.Pool, refreshId: string): Promise<Check
   );
   return rows[0];
 }
+
+export interface ScheduledSource {
+  id: string;
+  schedule: string;
+}
+
+/** Sources with a schedule, unless they are being removed (ADR-026). */
+export async function scheduledSources(pool: pg.Pool): Promise<ScheduledSource[]> {
+  const { rows } = await pool.query<ScheduledSource>(
+    `SELECT id, schedule FROM sources
+     WHERE schedule IS NOT NULL AND removing_at IS NULL ORDER BY id`,
+  );
+  return rows;
+}
+
+/** Whether the schedule started a refresh of this source at this minute or later. */
+export async function startedBySchedule(
+  pool: pg.Pool,
+  sourceId: string,
+  since: Date,
+): Promise<boolean> {
+  const { rows } = await pool.query(
+    `SELECT FROM refreshes WHERE source_id = $1 AND started_by IS NULL AND token_id IS NULL
+       AND created_at >= $2 LIMIT 1`,
+    [sourceId, since],
+  );
+  return rows.length > 0;
+}

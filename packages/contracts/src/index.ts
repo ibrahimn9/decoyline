@@ -15,3 +15,4 @@ export * from './refreshes.ts';
 export * from './copies.ts';
 export * from './settings.ts';
 export * from './history.ts';
+export * from './schedule.ts';
