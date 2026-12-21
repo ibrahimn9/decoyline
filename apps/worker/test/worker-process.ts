@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +14,16 @@ import { vi } from 'vitest';
 import type { Harness } from './support.ts';
 
 const MAIN = fileURLToPath(new URL('../src/main.ts', import.meta.url));
+
+/** Several of them run at the same time. */
+async function freePort(): Promise<number> {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, 'close');
+  return port;
+}
 
 /** The worker as a process of its own, so that it can be killed without a warning (LLD 5 §5). */
 export class WorkerProcess {
@@ -43,6 +55,7 @@ export class WorkerProcess {
         COPIES_URL: at.copies.workerUrl,
         COPIES_DISK_GB: '100',
         PG_TOOLS_DIR: PG_TOOLS,
+        METRICS_PORT: String(await freePort()),
       },
       stdio: 'ignore',
     });

@@ -7,6 +7,7 @@ const schema = settingsSchema(
   'COPIES_PUBLIC_HOST',
   'COPIES_PUBLIC_PORT',
   'PORT',
+  'METRICS_PORT',
   'LOG_LEVEL',
 );
 

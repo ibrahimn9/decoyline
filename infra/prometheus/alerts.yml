@@ -1,0 +1,39 @@
+# Suggested alerts for Prometheus (HLD §8). `source` is the id of a source, as in its address in
+# the interface. Both the api and the worker answer /metrics on METRICS_PORT; these numbers come
+# from the worker.
+groups:
+  - name: decoyline
+    rules:
+      - alert: DecoylineLeakCheckFailed
+        expr: increase(decoyline_leak_checks_total{result="failed"}[1h]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: The leak check of source {{ $labels.source }} found original values
+          description: Nothing was released. The report of the refresh names the columns.
+
+      - alert: DecoylineNoRecentRefresh
+        expr: time() - decoyline_last_release_timestamp_seconds > 48 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: Source {{ $labels.source }} had no successful refresh for 48 hours
+          description: Copies still work, but their data gets older. Look at the latest refresh.
+
+      - alert: DecoylineCopiesDiskFillingUp
+        expr: decoyline_copies_disk_used_bytes / decoyline_copies_disk_size_bytes > 0.85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The disk of the copies server is more than 85 % full
+          description: Refreshes stop at 90 %. Delete copies, or make the disk and COPIES_DISK_GB larger.
+
+      - alert: DecoylineCannotLook
+        expr: decoyline_watch_ok == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Decoyline can't read its {{ $labels.part }}
+          description: The other alerts may be blind until it can.

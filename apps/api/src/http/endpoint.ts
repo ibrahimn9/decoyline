@@ -4,6 +4,7 @@ import type { z } from 'zod';
 
 import type { ApiSettings } from '../settings.ts';
 import type { Limits } from './limits.ts';
+import type { RequestTimes } from './metrics.ts';
 
 /**
  * Who may call (LLD 6 §2). `person`: anybody signed in. `developer`, `reviewer`: that role on the
@@ -21,6 +22,7 @@ export interface Deps {
   settings: ApiSettings;
   logger: Logger;
   limits: Limits;
+  requestTimes: RequestTimes;
 }
 
 export interface Context<P, Q, B> {

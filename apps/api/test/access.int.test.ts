@@ -13,6 +13,7 @@ import { ApiHarness } from './support.ts';
  */
 const EXPECTED = [
   'GET /healthz public',
+  'GET /readyz public',
   'POST /v1/session public',
   'GET /v1/session person',
   'DELETE /v1/session person',

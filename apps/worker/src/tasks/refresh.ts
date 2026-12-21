@@ -91,7 +91,7 @@ class RefreshJob {
   }
 
   async #make(): Promise<RefreshResult> {
-    const { pool, copiesUrl, room, toolsDirectory } = this.#context;
+    const { pool, copiesUrl, room, metrics, toolsDirectory } = this.#context;
     const { sourceId, rulesVersion } = this.#row;
     const source = await findSource(pool, sourceId);
     const stored = await readRuleVersion(pool, sourceId, rulesVersion);
@@ -100,6 +100,7 @@ class RefreshJob {
     const { minutes, ...limits } = limitsOf(source);
 
     const server = await CopiesServer.open(copiesUrl);
+    const followed = metrics.follow();
     // Counts only while the source is open: building indexes doesn't hold production back.
     const tooLong = new AbortController();
     const timer = setTimeout(() => {
@@ -129,6 +130,7 @@ class RefreshJob {
         {
           step: async (step: RefreshStep) => {
             if (step === 'build') clearTimeout(timer);
+            followed.step(step);
             await recordStep(pool, this.#id, step);
             this.#log.info({ step }, 'the refresh goes on');
           },
@@ -142,6 +144,7 @@ class RefreshJob {
           },
           rows: (table, rows) => {
             this.#progress.set(table, rows);
+            followed.rows(table, rows);
           },
         },
       );
@@ -150,6 +153,7 @@ class RefreshJob {
       if (full.signal.aborted) throw full.signal.reason as NoRoomError;
       throw tooLong.signal.aborted ? tooLongFor(minutes, error) : error;
     } finally {
+      followed.end();
       stopWatching();
       release?.();
       clearTimeout(timer);

@@ -1,10 +1,8 @@
 // `pnpm leak:check`: runs Decoyline beside the canary source, from reading it to handing out
 // copies, kills the worker at every step of a refresh, and searches everything that was written
 // (tech spec §6): copies, unfinished masters, files of the copies server, logs, our database.
+// The api runs beside it: its answers and the metrics of both are searched too.
 // Needs `pnpm build` first.
-//
-// TODO(M6): the api answers only /healthz today. Its answers with data, and the metrics, move out
-// of NOT_COVERED when they exist.
 
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -31,26 +29,25 @@ import {
   addLink,
   connectPool,
   decideColumns,
-  requestCopy,
   RequestError,
   requestPlan,
   requestRefresh,
-  requestSourceRead,
   saveSlice,
 } from '../packages/db/src/index.ts';
 import { discover } from '../packages/engine/src/discover.ts';
 import type { LeakReport } from '../packages/engine/src/check/index.ts';
 import type { ColumnRule } from '../packages/engine/src/mask/index.ts';
 import { columnId } from '../packages/engine/src/plan/index.ts';
+import type { Copy } from '../packages/contracts/src/index.ts';
 import type { Plan, SliceRules } from '../packages/engine/src/plan/index.ts';
 import { quoteIdent, sql } from '../packages/engine/src/sql/index.ts';
 import { withSource } from '../packages/engine/src/structure/index.ts';
 import { MASK_KEY, maskEverything } from '../packages/engine/test/mask-support.ts';
 import { addressOf } from '../packages/engine/test/support.ts';
-import { sealPassword, sealRowKeys } from '../packages/runtime/src/index.ts';
+import { sealRowKeys } from '../packages/runtime/src/index.ts';
+import { ApiClient } from './api-client.ts';
 
 const NOT_COVERED = [
-  'answers of the API with data, and metrics: they don’t exist yet (M6)',
   'canaries that can’t be told from chance: booleans, single characters, smallint',
   'other versions of PostgreSQL than 18: `pnpm test:integration:all` runs them',
 ];
@@ -64,6 +61,8 @@ interface Run {
 
 interface Running {
   child: ChildProcess;
+  /** What it has written so far. */
+  soFar: () => string;
   ended: Promise<Run>;
 }
 
@@ -86,7 +85,7 @@ function startProcess(
       resolve({ output, exitCode });
     });
   });
-  return { child, ended };
+  return { child, soFar: () => output, ended };
 }
 
 /** Runs one of our processes; `during` works while it is up, then it is asked to stop. */
@@ -107,13 +106,25 @@ async function runProcess(
   return ended;
 }
 
-async function waitForHealth(url: string): Promise<string> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const answer = await fetch(url).catch(() => undefined);
-    if (answer?.ok) return answer.text();
-    await sleep(100);
-  }
-  throw new Error('the api did not start: run `pnpm build` first');
+const API = 'http://127.0.0.1:4198';
+const API_METRICS = 'http://127.0.0.1:4197';
+const WORKER_METRICS = 'http://127.0.0.1:4196';
+
+const portOf = (url: string) => new URL(url).port;
+
+/** Also the worker is ready only after it has tidied up what another one left. */
+const waitUntilReady = (url: string) =>
+  waitFor(`${url}/readyz`, 20, async () => {
+    const answer = await fetch(`${url}/readyz`).catch(() => undefined);
+    return answer?.ok ? true : undefined;
+  });
+
+/** The metrics of a process, once they hold what they should: empty ones would prove nothing. */
+async function metricsOf(url: string, expected: readonly string[]): Promise<string> {
+  const text = await (await fetch(`${url}/metrics`)).text();
+  const missing = expected.filter((name) => !text.includes(name));
+  if (missing.length > 0) throw new Error(`no metric ${missing.join(', ')} from ${url}`);
+  return text;
 }
 
 type Api = ReturnType<typeof connectPool>;
@@ -152,36 +163,19 @@ const strictRules = async (): Promise<Map<string, ColumnRule>> => {
   return maskEverything({ tables, links: [...links, ...SLICE.links] });
 };
 
-/** Does what the API will do: adds the source, and asks the worker to read it. */
-async function addSource(pool: Api, publicKey: Buffer): Promise<By> {
+/** Adds the source as a person does. The api asks the worker to read it. */
+async function addSource(client: ApiClient, pool: Api): Promise<By> {
   const reader = new URL(source.readerUrl);
-  const address = {
+  const { person } = await client.send<{ person: { id: string } }>('GET', '/v1/session');
+  const { id: sourceId } = await client.send<{ id: string }>('POST', '/v1/sources', {
+    name: 'shop',
     host: reader.hostname,
     port: Number(reader.port),
     database: reader.pathname.slice(1),
     username: reader.username,
-    tlsMode: 'disable',
-    tlsAuthority: null,
-  };
-  const { rows: added } = await pool.query<{ id: string }>(
-    `INSERT INTO sources (name, host, port, database, username, tls_mode, sealed_password)
-     VALUES ('shop', $1, $2, $3, $4, $5, $6) RETURNING id`,
-    [
-      address.host,
-      address.port,
-      address.database,
-      address.username,
-      address.tlsMode,
-      await sealPassword(publicKey, reader.password, address),
-    ],
-  );
-  const person = await withClient(meta.adminUrl, (admin) =>
-    admin.query<{ id: string }>(
-      "INSERT INTO people (email, name) VALUES ('ada@example.com', 'Ada Example') RETURNING id",
-    ),
-  );
-  const sourceId = added[0]?.id ?? '';
-  await requestSourceRead(pool, sourceId);
+    password: reader.password,
+    tls_mode: 'disable',
+  });
   const read = await waitFor('the reading', 30, async () => {
     const { rows } = await pool.query<{ error: { code: string } | null }>(
       'SELECT read_error AS error FROM sources WHERE id = $1 AND checked_at IS NOT NULL',
@@ -190,7 +184,7 @@ async function addSource(pool: Api, publicKey: Buffer): Promise<By> {
     return rows[0];
   });
   if (read.error) throw new Error(`the source was not read: ${read.error.code}`);
-  return { sourceId, personId: person.rows[0]?.id ?? '' };
+  return { sourceId, personId: person.id };
 }
 
 async function waitFor<T>(
@@ -375,25 +369,37 @@ async function searchCopiesDatabase(name: string): Promise<Finding[]> {
 }
 
 /** A copy as a developer gets it, searched as a superuser, who sees everything in it. */
-async function searchNewCopy(pool: Api, by: By, name: string): Promise<Finding[]> {
-  const { sourceId, personId } = by;
-  const copy = await requestCopy(pool, { sourceId, owner: { personId }, name });
-  const row = await waitFor('a copy', 60, async () => {
-    const { rows } = await pool.query<{ state: string; why: string | null }>(
-      "SELECT state, why FROM copies WHERE id = $1 AND state <> 'requested'",
-      [copy.id],
-    );
-    return rows[0];
+async function searchNewCopy(client: ApiClient, by: By, name: string): Promise<Finding[]> {
+  const copy = await client.send<Copy>('POST', `/v1/sources/${by.sourceId}/copies?wait=60`, {
+    name,
   });
-  if (row.state !== 'ready') throw new Error(`no copy was made: ${String(row.why)}`);
-  const { database, user, password } = copy;
-  await withClient(urlFor(copies.adminUrl, { database, user, password }), async (client) => {
-    const { rows } = await client.query<{ count: number }>(
+  if (copy.state !== 'ready') throw new Error(`no copy was made: ${String(copy.why)}`);
+  const { database, user, password = '' } = copy.connection;
+  await withClient(urlFor(copies.adminUrl, { database, user, password }), async (reader) => {
+    const { rows } = await reader.query<{ count: number }>(
       'SELECT count(*)::integer FROM crm.customers',
     );
     if (!rows[0]?.count) throw new Error('the copy is empty');
   });
   return searchCopiesDatabase(database);
+}
+
+/** Every answer the api can give about what is there now. */
+async function searchAnswers(client: ApiClient, pool: Api): Promise<number> {
+  const ids = async (text: string) =>
+    (await pool.query<{ id: string }>(text)).rows.map(({ id }) => id);
+  const calls = await client.readEverything({
+    source: await ids('SELECT id FROM sources'),
+    column: await ids('SELECT id FROM source_columns'),
+    plan: await ids('SELECT id FROM plans'),
+    refresh: await ids('SELECT id FROM refreshes'),
+    copy: await ids('SELECT id FROM copies'),
+  });
+  // Names of tables are no secret here, and prove that there was something to search.
+  if (!client.answers.some((text) => text.includes('crm.attachments'))) {
+    throw new Error('the api answered nothing about the source');
+  }
+  return calls;
 }
 
 /** Every text canary has this in it, so one search finds them all. */
@@ -527,26 +533,22 @@ try {
     requireExit('the key command', created).trim().replace('SEAL_PUBLIC_KEY=', ''),
     'base64',
   );
-  let answer = '';
-  const api = await runProcess(
-    'apps/api/dist/main.js',
-    {
-      DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_api', password: passwords.api }),
-      SEAL_PUBLIC_KEY: publicKey.toString('base64'),
-      PUBLIC_URL: 'http://127.0.0.1:4198',
-      COPIES_PUBLIC_HOST: '127.0.0.1',
-      PORT: '4198',
-    },
-    async () => {
-      answer = await waitForHealth('http://127.0.0.1:4198/healthz');
-    },
-  );
+  const api = startProcess('apps/api/dist/main.js', {
+    DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_api', password: passwords.api }),
+    SEAL_PUBLIC_KEY: publicKey.toString('base64'),
+    PUBLIC_URL: API,
+    COPIES_PUBLIC_HOST: '127.0.0.1',
+    PORT: portOf(API),
+    METRICS_PORT: portOf(API_METRICS),
+    LOG_LEVEL: 'trace',
+  });
   const workerSettings = {
     DATABASE_URL: urlFor(meta.adminUrl, { user: 'decoyline_worker', password: passwords.worker }),
     SEAL_PRIVATE_KEY_FILE: keyFile,
     COPIES_URL: copies.workerUrl,
     COPIES_DISK_GB: '100',
     PG_TOOLS_DIR: PG_TOOLS,
+    METRICS_PORT: portOf(WORKER_METRICS),
     LOG_LEVEL: 'trace',
   };
   const startWorker = () => startProcess('apps/worker/dist/main.js', workerSettings);
@@ -557,11 +559,15 @@ try {
     { max: 2, onIdleError: () => undefined },
   );
   try {
+    await waitUntilReady(API);
+    const client = await ApiClient.asFirstAdmin(API, api.soFar());
+    say('  ok    the api is ready, and its first admin is signed in');
     const strict = await strictRules();
     let by: By = { sourceId: '', personId: '' };
     const reports: LeakReport[] = [];
     const worker = await duringWorker(async () => {
-      by = await addSource(pool, publicKey);
+      await waitUntilReady(WORKER_METRICS);
+      by = await addSource(client, pool);
       say(`  ok    the worker read the source: ${await describeReading(pool)}`);
       await chooseSlice(pool, by, publicKey);
       await planSlices(pool, by, strict);
@@ -570,15 +576,19 @@ try {
       say(
         `  ok    the worker released a master: ${report.rows} rows, ${report.values} texts checked`,
       );
-      requireClean('a copy', await searchNewCopy(pool, by, 'clean'));
+      requireClean('a copy', await searchNewCopy(client, by, 'clean'));
+      const metrics = await metricsOf(WORKER_METRICS, [
+        'decoyline_refresh_step_seconds_count{step="release"} 1',
+        `decoyline_waiting_decisions{source="${by.sourceId}"`,
+        'decoyline_copies_disk_used_bytes ',
+      ]);
+      requireClean('metrics of the worker', searchText(metrics, 'metrics'));
     });
     await requireCleanFiles('the copies server', copies);
     for (const [name, text] of [
       ['log of the migration command', requireExit('the migration command', migrated)],
-      ['log of the api', requireExit('the api', api)],
       ['log of the worker', requireExit('the worker', worker)],
       ['report of the check', JSON.stringify(reports)],
-      ['answer of /healthz', answer],
     ] as const) {
       requireClean(name, searchText(text, name));
     }
@@ -590,7 +600,7 @@ try {
     }
     const last = await duringWorker(async () => {
       await released(pool, by);
-      requireClean('a copy made after all crashes', await searchNewCopy(pool, by, 'after'));
+      requireClean('a copy made after all crashes', await searchNewCopy(client, by, 'after'));
       const masters = await waitFor('the worker to tidy up', 60, async () => {
         const names = await onCopies(
           "SELECT datname::text AS name FROM pg_database WHERE datname ~ '^dl_[mr]_'",
@@ -609,6 +619,11 @@ try {
     }
     requireClean('our database', await withClient(meta.adminUrl, searchDatabase));
     await requireCleanFiles('our database server', meta);
+
+    const calls = await searchAnswers(client, pool);
+    requireClean(`${calls} answers of the api`, searchText(client.answers.join('\n'), 'answers'));
+    const times = await metricsOf(API_METRICS, ['route="/v1/columns/:id/history",status="200"']);
+    requireClean('metrics of the api', searchText(times, 'metrics'));
 
     say('\nThe checks can fail');
     const open = (table: string, name: string) =>
@@ -629,7 +644,7 @@ try {
 
       await decide(pool, by, open('attachments', 'file_name'));
       await released(pool, by);
-      const findings = await searchNewCopy(pool, by, 'leaking');
+      const findings = await searchNewCopy(client, by, 'leaking');
       const inTable = findings.filter(({ place }) => !place.startsWith('pg_'));
       if (inTable.map(({ place }) => place).join() !== 'crm.attachments.file_name') {
         throw new Error('one unmasked column was not noticed in a copy');
@@ -642,7 +657,9 @@ try {
     requireExit('the worker', failing);
     await withClient(meta.adminUrl, async (admin) => {
       await admin.query(
-        "INSERT INTO history (action, subject) VALUES ('test.planted', 'CANARY-text-0110')",
+        `INSERT INTO history (source_id, action, subject)
+         VALUES ($1, 'test.planted', 'CANARY-text-0110')`,
+        [by.sourceId],
       );
       const planted = await searchDatabase(admin);
       if (!planted.some(({ place }) => place === 'public.history.subject')) {
@@ -650,7 +667,20 @@ try {
       }
     });
     say('  ok    this search notices a value planted in our database');
+    client.answers.length = 0;
+    await searchAnswers(client, pool);
+    // The report of the refused refresh is among them: it must name places, not values.
+    const inAnswers = searchText(client.answers.join('\n'), 'answers').map(({ canary }) => canary);
+    if (inAnswers.length !== 1 || !inAnswers[0]?.endsWith('text-0110')) {
+      throw new Error(`expected the planted value in the answers, found: ${inAnswers.join(', ')}`);
+    }
+    say('  ok    this search notices that value in the answers of the api, and only that one');
+
+    api.child.kill('SIGTERM');
+    const log = requireExit('the api', await api.ended);
+    requireClean('log of the api', searchText(log, 'log'));
   } finally {
+    api.child.kill('SIGKILL');
     await pool.end();
   }
 

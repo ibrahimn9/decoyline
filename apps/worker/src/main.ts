@@ -1,7 +1,15 @@
-import { connectPool } from '@decoyline/db';
-import { createLogger, settingsOrExit, stopOnSignal } from '@decoyline/runtime';
+import { connectPool, ping } from '@decoyline/db';
+import {
+  answersWithin,
+  createLogger,
+  processRegistry,
+  settingsOrExit,
+  startMetricsServer,
+  stopOnSignal,
+} from '@decoyline/runtime';
 import { readSealKeys, SecretError } from '@decoyline/runtime/secrets';
 
+import { watchState, WorkerMetrics } from './metrics.ts';
 import { Room } from './room.ts';
 import { readWorkerSettings } from './settings.ts';
 import { startWorker } from './worker.ts';
@@ -21,6 +29,19 @@ const pool = connectPool(settings.DATABASE_URL, {
   },
 });
 
+const diskBytes = settings.COPIES_DISK_GB * 1_000_000_000;
+const registry = processRegistry();
+const state = { isWorking: false };
+// Before the worker starts: it may have to wait for another one, and then it lives but isn't ready.
+const metricsServer = await startMetricsServer({
+  port: settings.METRICS_PORT,
+  registry,
+  beforeMetrics: watchState(registry, { pool, copiesUrl: settings.COPIES_URL, diskBytes, logger }),
+  isReady: () =>
+    state.isWorking ? answersWithin(2_000, () => ping(pool)) : Promise.resolve(false),
+  logger,
+});
+
 const worker = await startWorker(
   {
     pool,
@@ -28,7 +49,8 @@ const worker = await startWorker(
     logger,
     now: () => new Date(),
     copiesUrl: settings.COPIES_URL,
-    room: new Room(settings.COPIES_DISK_GB * 1_000_000_000),
+    room: new Room(diskBytes),
+    metrics: new WorkerMetrics(registry),
     toolsDirectory: settings.PG_TOOLS_DIR,
   },
   {
@@ -40,9 +62,12 @@ const worker = await startWorker(
     },
   },
 );
-logger.info('worker started');
+state.isWorking = true;
+logger.info({ metrics_port: metricsServer.port }, 'worker started');
 
 stopOnSignal(logger, async () => {
+  state.isWorking = false;
   await worker.stop();
+  await metricsServer.stop();
   await pool.end();
 });

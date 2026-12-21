@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { connectPool, migrate } from '@decoyline/db';
 import type { Pool } from '@decoyline/db';
-import { createLogger } from '@decoyline/runtime';
+import { createLogger, Registry } from '@decoyline/runtime';
 import { startPostgres, urlFor, withClient } from '@decoyline/testing';
 import type { Row, TestPostgres } from '@decoyline/testing';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
@@ -11,6 +11,7 @@ import argon2 from 'argon2';
 import { createApi } from '../src/app.ts';
 import type { Deps } from '../src/http/endpoint.ts';
 import { createLimits } from '../src/http/limits.ts';
+import { requestTimes } from '../src/http/metrics.ts';
 import { hashOf } from '../src/http/secrets.ts';
 import { readApiSettings } from '../src/settings.ts';
 
@@ -23,6 +24,7 @@ export const SETTINGS = {
   PUBLIC_URL: 'https://decoyline.test',
   COPIES_PUBLIC_HOST: 'copies.test',
   PORT: '4100',
+  METRICS_PORT: '4101',
 };
 
 export interface Answer {
@@ -75,11 +77,13 @@ export class ApiHarness {
       level: 'debug',
       destination: { write: (line: string) => void box.harness?.log.push(line) },
     });
+    const registry = new Registry();
     const deps: Deps = {
       pool,
       logger,
       settings: readApiSettings(SETTINGS),
       limits: createLimits(() => box.harness?.now ?? 0),
+      requestTimes: requestTimes(registry),
     };
     const api = await createApi(deps);
     await api.init();

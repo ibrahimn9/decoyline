@@ -13,7 +13,7 @@ import { columnId } from '@decoyline/engine/plan';
 import { withSource } from '@decoyline/engine/structure';
 import { addressOf } from '@decoyline/engine/test/address';
 import { MASK_KEY, maskEverything } from '@decoyline/engine/test/masks';
-import { createLogger, sealPassword, sealRowKeys } from '@decoyline/runtime';
+import { createLogger, Registry, sealPassword, sealRowKeys } from '@decoyline/runtime';
 import type { SealedAddress } from '@decoyline/runtime';
 import { createSealKeys } from '@decoyline/runtime/secrets';
 import type { SealKeys } from '@decoyline/runtime/secrets';
@@ -28,6 +28,7 @@ import {
 import type { PostgresMajor, SampleSource, TestCopies, TestPostgres } from '@decoyline/testing';
 import { vi } from 'vitest';
 
+import { WorkerMetrics } from '../src/metrics.ts';
 import { Room } from '../src/room.ts';
 import { startWorker } from '../src/worker.ts';
 
@@ -50,6 +51,8 @@ export class Harness {
   readonly api: Pool;
   readonly pool: Pool;
   log: string[] = [];
+  /** Of the worker that was started last. */
+  registry = new Registry();
   #runner: Awaited<ReturnType<typeof startWorker>> | undefined;
 
   private constructor(
@@ -98,6 +101,7 @@ export class Harness {
       level: 'debug',
       destination: { write: (line: string) => void this.log.push(line) },
     });
+    this.registry = new Registry();
     return startWorker(
       {
         pool: this.pool,
@@ -106,6 +110,7 @@ export class Harness {
         now: () => new Date('2026-12-20T10:00:00Z'),
         copiesUrl: this.copies.workerUrl,
         room: new Room(this.diskBytes),
+        metrics: new WorkerMetrics(this.registry),
         toolsDirectory: PG_TOOLS,
       },
       { onLost: () => undefined, ...options },

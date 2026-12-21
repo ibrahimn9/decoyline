@@ -132,6 +132,8 @@ export {
 export type { CheckRow, RefreshListed, RefreshTableRow, ScheduledSource } from './refreshes-api.ts';
 export { claimKey, forgetOldKeys, keepAnswer, releaseKey } from './idempotency.ts';
 export type { KeyClaim } from './idempotency.ts';
+export { ping, sourceNumbers } from './metrics.ts';
+export type { SourceNumbers } from './metrics.ts';
 export { findCopy, listCopies } from './copies-api.ts';
 export type { CopyRow, CopyViewer } from './copies-api.ts';
 export { changeDefaultLimits, listHistory, readDefaultLimits } from './settings-api.ts';

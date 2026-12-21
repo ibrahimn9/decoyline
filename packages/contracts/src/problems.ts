@@ -23,6 +23,7 @@ export const PROBLEMS = {
   key_budget_exceeded: [422, 'The slice needs more keys than allowed'],
   too_many_requests: [429, 'Too many requests'],
   not_enough_space: [507, 'There isn’t enough room for this'],
+  not_ready: [503, 'Decoyline can’t work right now'],
   internal: [500, 'Something went wrong in Decoyline'],
 } as const satisfies Record<string, readonly [number, string]>;
 

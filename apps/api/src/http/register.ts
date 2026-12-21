@@ -88,14 +88,17 @@ async function answer(
       .header('content-type', 'application/problem+json')
       .send(problem);
   } finally {
+    const ms = performance.now() - started;
     // The route, not the address: an address can hold a secret, such as an invitation.
+    const { method, path: route } = one;
+    deps.requestTimes.observe({ method, route, status: reply.statusCode }, ms / 1000);
     deps.logger.info(
       {
         request_id: requestId,
-        method: one.method,
-        route: one.path,
+        method,
+        route,
         status: reply.statusCode,
-        ms: Math.round(performance.now() - started),
+        ms: Math.round(ms),
       },
       'request',
     );

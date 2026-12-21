@@ -6,6 +6,7 @@ const schema = settingsSchema(
   'COPIES_URL',
   'COPIES_DISK_GB',
   'PG_TOOLS_DIR',
+  'METRICS_PORT',
   'LOG_LEVEL',
 );
 

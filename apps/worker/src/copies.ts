@@ -11,6 +11,7 @@ import type { CopyFate } from '@decoyline/db';
 import { CopiesServer, partOf } from '@decoyline/engine/copies';
 import { removeMaster } from '@decoyline/engine/refresh';
 
+import type { WorkerMetrics } from './metrics.ts';
 import type { Room } from './room.ts';
 import type { SourceContext } from './source.ts';
 
@@ -18,6 +19,7 @@ import type { SourceContext } from './source.ts';
 export interface CopiesContext extends SourceContext {
   copiesUrl: string;
   room: Room;
+  metrics: WorkerMetrics;
   /** Has PostgreSQL's own tools, by version. */
   toolsDirectory: string;
   /** Deletes what is no longer needed. Never fails: what stays is tried again. */
@@ -36,7 +38,7 @@ const MOST_SILENCE_SECONDS = 60;
  * Decoyline, or to a lost database of ours (HLD §6).
  */
 export async function tidyUp(
-  { pool, copiesUrl, logger }: Omit<CopiesContext, 'tidy'>,
+  { pool, copiesUrl, logger }: Pick<CopiesContext, 'pool' | 'copiesUrl' | 'logger'>,
   reported: Set<string>,
 ): Promise<void> {
   await giveUpRefreshes(pool, MOST_SILENCE_SECONDS);

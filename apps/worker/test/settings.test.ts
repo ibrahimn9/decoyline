@@ -8,10 +8,12 @@ it('needs our database and refuses the migration account', () => {
     SEAL_PRIVATE_KEY_FILE: '/run/secrets/seal',
     COPIES_URL: 'postgres://u:p@copies/postgres',
     COPIES_DISK_GB: '50',
+    METRICS_PORT: '9101',
   };
   expect(readWorkerSettings(environment)).toEqual({
     ...environment,
     COPIES_DISK_GB: 50,
+    METRICS_PORT: 9101,
     PG_TOOLS_DIR: '/usr/lib/postgresql',
     LOG_LEVEL: 'info',
   });
