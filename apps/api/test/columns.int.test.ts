@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ApiHarness } from './support.ts';
 
@@ -351,6 +351,22 @@ describe('columns, objects, slice, links and plans (LLD 6 §2)', () => {
     expect(declared.status).toBe(400);
     const removed = await send(`/v1/links/${String(added.body?.id)}`, 'DELETE');
     expect(removed.status).toBe(204);
+  });
+
+  it('waits for a plan when asked to (LLD 6 §1)', async () => {
+    const waiting = send(`/v1/sources/${sourceId}/plans?wait=30`, 'POST');
+    await vi.waitFor(
+      async () => {
+        const ended = await at.admin<{ id: string }>(
+          `UPDATE plans SET state = 'failed', error = 'Not today.', finished_at = now()
+           WHERE source_id = $1 AND state = 'queued' RETURNING id`,
+          [sourceId],
+        );
+        if (ended.length === 0) throw new Error('not asked for yet');
+      },
+      { timeout: 10_000 },
+    );
+    expect((await waiting).body).toMatchObject({ state: 'failed', error: 'Not today.' });
   });
 
   it('asks for a plan once, and shows its result', async () => {

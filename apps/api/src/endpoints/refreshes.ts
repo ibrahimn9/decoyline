@@ -6,6 +6,7 @@ import {
   pageSchema,
   refreshDetailSchema,
   refreshSchema,
+  waitQuerySchema,
   withdrawnSchema,
   withdrawSchema,
 } from '@decoyline/contracts';
@@ -25,6 +26,7 @@ import { z } from 'zod';
 import { endpoint } from '../http/endpoint.ts';
 import type { Deps } from '../http/endpoint.ts';
 import { notFound, ProblemError } from '../http/problem.ts';
+import { settled } from '../http/wait.ts';
 import { personOf } from './session.ts';
 
 const byId = z.strictObject({ id: idSchema });
@@ -109,15 +111,21 @@ export const refreshEndpoints = [
     token: true,
     scope: 'source',
     params: byId,
+    query: waitQuerySchema,
     answer: refreshDetailSchema,
     status: 202,
-    handle: async ({ deps, caller, sourceId }) => {
+    handle: async ({ deps, query, caller, sourceId }) => {
       const id = await requestRefresh(deps.pool, {
         sourceId: sourceId ?? '',
         personId: caller?.kind === 'person' ? caller.personId : null,
         tokenId: caller?.kind === 'token' ? caller.tokenId : null,
       });
-      return detailOf(deps, id);
+      const row = await settled(
+        query.wait,
+        () => findRefresh(deps.pool, id),
+        ({ state }) => ['queued', 'reading', 'building', 'checking'].includes(state),
+      );
+      return toDetail(row);
     },
   }),
   endpoint({

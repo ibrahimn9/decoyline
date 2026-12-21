@@ -8,6 +8,7 @@ import {
   planSchema,
   saveSliceSchema,
   sliceSchema,
+  waitQuerySchema,
 } from '@decoyline/contracts';
 import type { Link, PlanAnswer, Slice } from '@decoyline/contracts';
 import {
@@ -28,6 +29,7 @@ import { z } from 'zod';
 import { endpoint } from '../http/endpoint.ts';
 import type { Deps } from '../http/endpoint.ts';
 import { notFound, ProblemError } from '../http/problem.ts';
+import { settled } from '../http/wait.ts';
 import { personOf } from './session.ts';
 
 const byId = z.strictObject({ id: idSchema });
@@ -249,12 +251,17 @@ export const sliceEndpoints = [
     access: 'reviewer',
     scope: 'source',
     params: byId,
+    query: waitQuerySchema,
     answer: planSchema,
     status: 202,
-    handle: async ({ deps, sourceId }) => {
-      const found = await findPlan(deps.pool, await requestPlan(deps.pool, sourceId ?? ''));
-      if (!found) throw notFound();
-      return toPlan(found);
+    handle: async ({ deps, query, sourceId }) => {
+      const id = await requestPlan(deps.pool, sourceId ?? '');
+      const row = await settled(
+        query.wait,
+        () => findPlan(deps.pool, id),
+        ({ state }) => state === 'queued' || state === 'running',
+      );
+      return toPlan(row);
     },
   }),
   endpoint({

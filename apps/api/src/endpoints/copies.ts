@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-
 import {
   changeCopySchema,
   copiesQuerySchema,
@@ -27,6 +25,7 @@ import { endpoint } from '../http/endpoint.ts';
 import type { Context, Deps } from '../http/endpoint.ts';
 import { notFound, ProblemError } from '../http/problem.ts';
 import { roleOn } from '../http/register.ts';
+import { settled } from '../http/wait.ts';
 
 const byId = z.strictObject({ id: idSchema });
 
@@ -82,17 +81,13 @@ async function copyFor(
   throw new ProblemError('role_too_low', 'Only its owner can do this.');
 }
 
-/** `?wait=`: until the copy is ready or has failed, or the time is up (LLD 6 §1). */
-async function settled(deps: Deps, copyId: string, seconds: number): Promise<CopyRow> {
-  const until = performance.now() + seconds * 1000;
-  for (;;) {
-    const copy = await findCopy(deps.pool, copyId);
-    if (!copy) throw notFound();
-    const busy = copy.state === 'requested' || (copy.state === 'ready' && copy.resetRequested);
-    if (!busy || performance.now() >= until) return copy;
-    await sleep(500);
-  }
-}
+/** Until the copy is ready or has failed, or the time is up. */
+const settledCopy = (deps: Deps, copyId: string, seconds: number | undefined): Promise<CopyRow> =>
+  settled(
+    seconds,
+    () => findCopy(deps.pool, copyId),
+    ({ state, resetRequested }) => state === 'requested' || (state === 'ready' && resetRequested),
+  );
 
 const expiryOf = (body: { expires_at?: string | undefined; expires_in?: string | undefined }) => {
   if (body.expires_at !== undefined) return new Date(body.expires_at);
@@ -147,7 +142,7 @@ export const copyEndpoints = [
         shared: body.shared,
         ...(expiresAt !== undefined && { expiresAt }),
       });
-      return toCopy(deps, await settled(deps, made.id, query.wait ?? 0), made.password);
+      return toCopy(deps, await settledCopy(deps, made.id, query.wait), made.password);
     },
   }),
   endpoint({
@@ -196,7 +191,7 @@ export const copyEndpoints = [
     handle: async (context) => {
       const copy = await copyFor(context, 'own');
       await resetCopy(context.deps.pool, copy.id, ownerOf(context.caller));
-      return toCopy(context.deps, await settled(context.deps, copy.id, context.query.wait ?? 0));
+      return toCopy(context.deps, await settledCopy(context.deps, copy.id, context.query.wait));
     },
   }),
   endpoint({

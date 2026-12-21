@@ -1511,6 +1511,12 @@
             "schema": { "type": "string", "format": "uuid" }
           },
           {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 60 }
+          },
+          {
             "name": "Idempotency-Key",
             "in": "header",
             "required": false,
@@ -1565,6 +1571,12 @@
             "in": "path",
             "required": true,
             "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 60 }
           },
           {
             "name": "Idempotency-Key",

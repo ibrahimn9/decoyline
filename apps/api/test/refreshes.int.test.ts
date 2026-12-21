@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ApiHarness } from './support.ts';
 
@@ -183,5 +183,24 @@ describe('refreshes (LLD 6 §2, FR-REF)', () => {
 
   it('never answers 500', () => {
     expect(at.log.filter((line) => line.includes('"a request failed"'))).toEqual([]);
+  });
+
+  it('waits for the end of a refresh when asked to (LLD 6 §1)', async () => {
+    const waiting = send(`/v1/sources/${sourceId}/refreshes?wait=30`, reviewer, 'POST');
+    const id = await vi.waitFor(
+      async () => {
+        const [row] = await at.admin<{ id: string }>(
+          "SELECT id FROM refreshes WHERE source_id = $1 AND state = 'queued'",
+          [sourceId],
+        );
+        if (!row) throw new Error('not asked for yet');
+        return row.id;
+      },
+      { timeout: 10_000 },
+    );
+    await send(`/v1/refreshes/${id}/cancel`, reviewer, 'POST');
+    const answer = await waiting;
+    expect(answer.status).toBe(202);
+    expect(answer.body).toMatchObject({ id, state: 'cancelled' });
   });
 });
