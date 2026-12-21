@@ -21,3 +21,5 @@ export {
   searchText,
 } from './search.ts';
 export type { Finding } from './search.ts';
+export { startDecoyline } from './running.ts';
+export type { RunningDecoyline } from './running.ts';
