@@ -23,6 +23,8 @@
     "audit:deps": "pnpm audit --audit-level high",
     "ci:local": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm build && pnpm test:unit && pnpm test:integration:all && pnpm leak:check && pnpm secrets:scan && pnpm audit:deps",
     "e2e": "pnpm --filter @decoyline/web e2e",
+    "web:stack": "node apps/web/e2e/stack.ts 4100",
+    "web:dev": "pnpm --filter @decoyline/web dev",
     "stack:up": "sh scripts/stack.sh up",
     "stack:down": "sh scripts/stack.sh down",
     "stack:reset": "sh scripts/stack.sh reset",

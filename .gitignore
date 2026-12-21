@@ -34,3 +34,6 @@ reports/data/
 
 # Local Claude Code settings (shared settings in .claude/settings.json are tracked)
 .claude/settings.local.json
+
+# What the browser tests start, with its logs
+apps/web/.stack/
