@@ -223,9 +223,15 @@ function checkGroups(
         message: `${labels} are joined by links, so they need the same decision: all kept, or all with the same fake.`,
       });
     } else if (mask && (!FOR_LINKS.has(mask.kind) || mask.basedOn !== null)) {
+      const types = members.map((id) => places.get(id)?.column.type);
+      const offered = types.every((type) => type && masksFor(type).includes('identifier'));
       problems.push({
         code: 'link_masked_differently',
-        message: `${labels} are joined by links. This kind of fake can't keep them joined: choose "identifier", or keep them.`,
+        message: `${labels} are joined by links. ${
+          offered
+            ? `This kind of fake can't keep them joined: choose "identifier", or keep them.`
+            : `No fake for their type can keep them joined, so they can only be kept.`
+        }`,
       });
     }
   }

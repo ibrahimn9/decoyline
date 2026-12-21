@@ -52,6 +52,8 @@ describe.each(testedMajors())('what a plan says about masks on PostgreSQL %i', (
         );
         CREATE TABLE visits (person_id integer REFERENCES people, at date);
         CREATE TABLE old_ids (id integer PRIMARY KEY, person_id integer REFERENCES people);
+        CREATE TABLE shelves (id smallint PRIMARY KEY);
+        CREATE TABLE books (id integer PRIMARY KEY, shelf_id smallint REFERENCES shelves);
         CREATE TABLE months (id integer, day date, PRIMARY KEY (id, day)) PARTITION BY RANGE (day);
         CREATE TABLE months_all PARTITION OF months DEFAULT;
 
@@ -135,6 +137,11 @@ describe.each(testedMajors())('what a plan says about masks on PostgreSQL %i', (
     const text = await plan({ 'people.email': ['free_text'], 'letters.to_email': ['free_text'] });
     expect(shown(text.problems)).toContainEqual(
       expect.stringMatching(/^link_masked_differently: .* choose "identifier", or keep them/),
+    );
+    // There is no identifier for a type this small, so that isn't the advice.
+    const small = await plan({ 'shelves.id': ['amount'], 'books.shelf_id': ['amount'] });
+    expect(shown(small.problems)).toContainEqual(
+      expect.stringMatching(/^link_masked_differently: .* so they can only be kept\.$/),
     );
     const about: Decision = ['email', { basedOn: 'phone' }];
     const person = await plan({ 'people.email': about, 'letters.to_email': ['email'] });
