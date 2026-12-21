@@ -1,0 +1,3678 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Decoyline",
+    "version": "v1",
+    "description": "Safe, realistic copies of a production PostgreSQL database.",
+    "license": { "name": "MIT", "identifier": "MIT" }
+  },
+  "paths": {
+    "/healthz": {
+      "get": {
+        "summary": "The process answers",
+        "description": "Anybody may call this.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Health" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "summary": "The process can do its work: our database answers",
+        "description": "Anybody may call this.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Health" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/session": {
+      "post": {
+        "summary": "Sign in",
+        "description": "Anybody may call this.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "password": { "type": "string", "maxLength": 200 }
+                },
+                "required": ["email", "password"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "get": {
+        "summary": "Who am I, with roles per source",
+        "description": "For anybody who is signed in. A token may not call it.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Session" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "delete": {
+        "summary": "Sign out",
+        "description": "For anybody who is signed in. A token may not call it.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "204": { "description": "Done" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/invitations/{token}": {
+      "post": {
+        "summary": "Set a password with an invitation link",
+        "description": "Anybody may call this.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9_-]{43}$" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": { "type": "string", "minLength": 12, "maxLength": 200 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                },
+                "required": ["password"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/people": {
+      "get": {
+        "summary": "List people",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Person" }
+                    },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "summary": "Invite a person; the link is in this answer, once",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "is_admin": { "default": false, "type": "boolean" }
+                },
+                "required": ["email", "name"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Invitation" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/people/{id}/invitation": {
+      "post": {
+        "summary": "A new link, when the first expired or to set another password",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Invitation" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/people/{id}": {
+      "patch": {
+        "summary": "Name, admin, disabled",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "is_admin": { "type": "boolean" },
+                  "disabled": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Person" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/roles/{personId}": {
+      "put": {
+        "summary": "Give or remove a role",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "personId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "anyOf": [
+                      { "type": "string", "enum": ["developer", "reviewer"] },
+                      { "type": "null" }
+                    ]
+                  }
+                },
+                "required": ["role"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources": {
+      "get": {
+        "summary": "Sources the caller can see",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Source" } }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "summary": "Connect a source; its check runs as a job",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "host": { "type": "string", "minLength": 1, "maxLength": 253 },
+                  "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  "database": { "type": "string", "minLength": 1, "maxLength": 63 },
+                  "username": { "type": "string", "minLength": 1, "maxLength": 63 },
+                  "tls_mode": {
+                    "default": "verify-full",
+                    "type": "string",
+                    "enum": ["verify-full", "verify-ca", "require", "disable"]
+                  },
+                  "tls_authority": {
+                    "default": null,
+                    "anyOf": [{ "type": "string", "maxLength": 20000 }, { "type": "null" }]
+                  },
+                  "password": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                  "settings": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "connections": { "type": "integer", "minimum": 1, "maximum": 16 },
+                      "minutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+                      "keys": { "type": "integer", "minimum": 1, "maximum": 500000000 },
+                      "fingerprints": { "type": "integer", "minimum": 1, "maximum": 200000000 },
+                      "copies": { "type": "integer", "minimum": 1, "maximum": 1000 },
+                      "days": { "type": "integer", "minimum": 1, "maximum": 365 },
+                      "most_days": { "type": "integer", "minimum": 1, "maximum": 365 },
+                      "language": { "type": "string", "enum": ["en", "fr", "ar"] },
+                      "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["name", "host", "port", "database", "username", "password"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Source" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}": {
+      "get": {
+        "summary": "State, version, latest refresh, waiting decisions",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Source" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "summary": "Name, address, password, limits",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "host": { "type": "string", "minLength": 1, "maxLength": 253 },
+                  "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+                  "database": { "type": "string", "minLength": 1, "maxLength": 63 },
+                  "username": { "type": "string", "minLength": 1, "maxLength": 63 },
+                  "tls_mode": {
+                    "type": "string",
+                    "enum": ["verify-full", "verify-ca", "require", "disable"]
+                  },
+                  "tls_authority": {
+                    "anyOf": [{ "type": "string", "maxLength": 20000 }, { "type": "null" }]
+                  },
+                  "password": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                  "settings": {
+                    "type": "object",
+                    "properties": {
+                      "connections": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 16 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "minutes": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 1440 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "keys": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 500000000 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "fingerprints": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 200000000 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "copies": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 1000 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "days": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 365 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "most_days": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 365 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "language": {
+                        "anyOf": [
+                          { "type": "string", "enum": ["en", "fr", "ar"] },
+                          { "type": "null" }
+                        ]
+                      },
+                      "country": {
+                        "anyOf": [{ "type": "string", "pattern": "^[A-Z]{2}$" }, { "type": "null" }]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "schedule": {
+                    "anyOf": [{ "type": "string", "maxLength": 100 }, { "type": "null" }]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Source" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "delete": {
+        "summary": "Remove with its masters and copies; the body repeats the name",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "name": { "type": "string" } },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/read": {
+      "post": {
+        "summary": "Read the structure again",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/problems": {
+      "get": {
+        "summary": "What can’t be copied, and why",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Problems" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/mask-key": {
+      "post": {
+        "summary": "New masking key",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Empty" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/tokens": {
+      "get": {
+        "summary": "List tokens",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Token" } }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "summary": "Create a token; it is in this answer, once",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                  "role": {
+                    "default": "developer",
+                    "type": "string",
+                    "enum": ["developer", "reviewer"]
+                  },
+                  "expires_in_days": {
+                    "default": 90,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365
+                  }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/NewToken" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/tokens/{id}": {
+      "delete": {
+        "summary": "Revoke a token",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Done" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/tables": {
+      "get": {
+        "summary": "Tables with waiting counts",
+        "description": "Needs the developer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Table" } },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/columns": {
+      "get": {
+        "summary": "Columns with state, suggestion and an example fake",
+        "description": "Needs the developer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["needs_review", "masked", "kept", "left_out"] }
+          },
+          {
+            "name": "table",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 40 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Column" }
+                    },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/columns/{id}/rule": {
+      "put": {
+        "summary": "Decide for one column",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "for_type": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "state": {
+                    "type": "string",
+                    "enum": ["needs_review", "masked", "kept", "left_out"]
+                  },
+                  "mask_kind": {
+                    "anyOf": [{ "type": "string", "maxLength": 40 }, { "type": "null" }]
+                  },
+                  "options": {
+                    "type": "object",
+                    "propertyNames": { "type": "string" },
+                    "additionalProperties": {}
+                  },
+                  "reason": {
+                    "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
+                  },
+                  "name_hits_reason": {
+                    "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
+                  }
+                },
+                "required": ["for_type", "state"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RulesSaved" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/column-rules": {
+      "post": {
+        "summary": "Decide for several columns, all or nothing",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rules": {
+                    "minItems": 1,
+                    "maxItems": 1000,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "column_id": { "type": "string", "format": "uuid" },
+                        "for_type": { "type": "string", "minLength": 1, "maxLength": 200 },
+                        "state": {
+                          "type": "string",
+                          "enum": ["needs_review", "masked", "kept", "left_out"]
+                        },
+                        "mask_kind": {
+                          "anyOf": [{ "type": "string", "maxLength": 40 }, { "type": "null" }]
+                        },
+                        "options": {
+                          "type": "object",
+                          "propertyNames": { "type": "string" },
+                          "additionalProperties": {}
+                        },
+                        "reason": {
+                          "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
+                        },
+                        "name_hits_reason": {
+                          "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
+                        }
+                      },
+                      "required": ["column_id", "for_type", "state"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["rules"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RulesSaved" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/columns/{id}/history": {
+      "get": {
+        "summary": "Who decided what about a column, the newest first",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/ColumnChange" }
+                    },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/objects": {
+      "get": {
+        "summary": "Functions, views and defaults to review",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/DatabaseObject" }
+                    },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/objects/{id}/rule": {
+      "put": {
+        "summary": "Keep or leave out a definition",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fingerprint": { "type": "string", "pattern": "^[0-9a-f]{2,128}$" },
+                  "keep": { "type": "boolean" },
+                  "reason": { "type": "string", "minLength": 1, "maxLength": 2000 }
+                },
+                "required": ["fingerprint", "keep", "reason"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/DatabaseObject" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/slice": {
+      "get": {
+        "summary": "Root table, share and limits; null until chosen",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Slice" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "put": {
+        "summary": "Choose the root table, share and limits",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "root_table_id": { "type": "string", "format": "uuid" },
+                  "share": { "type": "number", "minimum": 0.1, "maximum": 100 },
+                  "row_limit": {
+                    "default": 50000000,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  "always_include": {
+                    "anyOf": [
+                      {
+                        "maxItems": 10000,
+                        "type": "array",
+                        "items": {
+                          "minItems": 1,
+                          "maxItems": 32,
+                          "type": "array",
+                          "items": { "type": "string", "maxLength": 500 }
+                        }
+                      },
+                      { "type": "null" }
+                    ]
+                  }
+                },
+                "required": ["root_table_id", "share"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Slice" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/links": {
+      "get": {
+        "summary": "Links between tables",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Link" } },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "summary": "Add a link by hand",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "child_table_id": { "type": "string", "format": "uuid" },
+                  "child_columns": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 63 }
+                  },
+                  "parent_table_id": { "type": "string", "format": "uuid" },
+                  "parent_columns": {
+                    "minItems": 1,
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 63 }
+                  },
+                  "only_when": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "column": { "type": "string", "minLength": 1, "maxLength": 63 },
+                          "equals": { "type": "string", "maxLength": 500 }
+                        },
+                        "required": ["column", "equals"],
+                        "additionalProperties": false
+                      },
+                      { "type": "null" }
+                    ]
+                  }
+                },
+                "required": [
+                  "child_table_id",
+                  "child_columns",
+                  "parent_table_id",
+                  "parent_columns"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Link" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/links/{id}/rule": {
+      "put": {
+        "summary": "Follow, required, soft or cut; null for the default",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "anyOf": [
+                      { "type": "string", "enum": ["follow", "required", "soft", "cut"] },
+                      { "type": "null" }
+                    ]
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Link" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/links/{id}": {
+      "delete": {
+        "summary": "Remove a link added by hand",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Done" },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/plans": {
+      "post": {
+        "summary": "Count rows without copying",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Plan" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/plans/{id}": {
+      "get": {
+        "summary": "A plan and its result",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Plan" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/refreshes": {
+      "post": {
+        "summary": "Start a refresh",
+        "description": "Needs the reviewer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RefreshDetail" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "get": {
+        "summary": "List refreshes, the newest first",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/Refresh" }
+                    },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/refreshes/{id}": {
+      "get": {
+        "summary": "State, step and progress",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RefreshDetail" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/refreshes/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a refresh that waits or runs",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RefreshDetail" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/refreshes/{id}/check": {
+      "get": {
+        "summary": "Leak check report; ?download=1 for a file",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "download",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "enum": ["0", "1"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CheckReport" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/refreshes/{id}/withdraw": {
+      "post": {
+        "summary": "Close its copies and delete its master; needs a reason",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "reason": { "type": "string", "minLength": 1, "maxLength": 2000 } },
+                "required": ["reason"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Withdrawn" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/copies": {
+      "get": {
+        "summary": "Own and shared copies; a reviewer sees all",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": { "type": "array", "items": { "$ref": "#/components/schemas/Copy" } },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "post": {
+        "summary": "Create a copy; the password is in this answer, once",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 60 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[\\p{L}\\p{N} ._-]+$"
+                  },
+                  "shared": { "default": false, "type": "boolean" },
+                  "expires_at": { "type": "string", "format": "date-time" },
+                  "expires_in": { "type": "string", "pattern": "^[1-9][0-9]{0,3}[hd]$" }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Copy" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/copies/{id}": {
+      "get": {
+        "summary": "State and address",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Copy" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "summary": "Name, expiry, shared",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[\\p{L}\\p{N} ._-]+$"
+                  },
+                  "shared": { "type": "boolean" },
+                  "expires_at": { "type": "string", "format": "date-time" },
+                  "expires_in": { "type": "string", "pattern": "^[1-9][0-9]{0,3}[hd]$" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Copy" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "delete": {
+        "summary": "Delete a copy; the worker removes it within a minute",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Copy" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/copies/{id}/password": {
+      "post": {
+        "summary": "Make a new password and show it once",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Copy" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/copies/{id}/reset": {
+      "post": {
+        "summary": "Start over from the latest refresh",
+        "description": "Needs the developer role. A token may call it.",
+        "security": [{ "session": [] }, { "token": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 0, "maximum": 60 }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "description": "Send the same key again to repeat a request safely. Kept for 24 hours.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "pattern": "^[\\x21-\\x7e]+$"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Done",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Copy" } } }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/sources/{id}/history": {
+      "get": {
+        "summary": "Who did what, the newest first",
+        "description": "Needs the reviewer role. A token may not call it.",
+        "security": [{ "session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "string", "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/HistoryEntry" }
+                    },
+                    "next": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] }
+                  },
+                  "required": ["items", "next"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    },
+    "/v1/settings": {
+      "get": {
+        "summary": "Default limits",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Settings" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      },
+      "patch": {
+        "summary": "Change default limits; null gives back the built-in value",
+        "description": "For admins. A token may not call it.",
+        "security": [{ "session": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "limits": {
+                    "type": "object",
+                    "properties": {
+                      "connections": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 16 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "minutes": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 1440 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "keys": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 500000000 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "fingerprints": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 200000000 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "copies": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 1000 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "days": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 365 },
+                          { "type": "null" }
+                        ]
+                      },
+                      "most_days": {
+                        "anyOf": [
+                          { "type": "integer", "minimum": 1, "maximum": 365 },
+                          { "type": "null" }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["limits"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Settings" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Problem" }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CheckReport": {
+        "type": "object",
+        "properties": {
+          "refresh_id": { "$ref": "#/components/schemas/Id" },
+          "passed": { "type": "boolean" },
+          "checked_at": { "$ref": "#/components/schemas/Time" },
+          "findings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string" },
+                "place": { "type": "string" },
+                "message": { "type": "string" },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["kind", "place", "message", "count"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "object",
+            "properties": {
+              "masked": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "kept": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "left_out": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "computed": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["masked", "kept", "left_out", "computed"],
+            "additionalProperties": false
+          },
+          "rows": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+          "values": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "originals": {
+            "type": "object",
+            "properties": {
+              "fingerprints": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "searched": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "short": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "common": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["fingerprints", "searched", "short", "common"],
+            "additionalProperties": false
+          },
+          "allowed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "place": { "type": "string" },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["place", "count"],
+              "additionalProperties": false
+            }
+          },
+          "notes": { "type": "array", "items": { "type": "string" } },
+          "json_losses": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "place": { "type": "string" },
+                "values": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "keys": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["place", "values", "keys"],
+              "additionalProperties": false
+            }
+          },
+          "emptied_links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "table": { "type": "string" },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["table", "count"],
+              "additionalProperties": false
+            }
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string" },
+                "name": { "type": "string" },
+                "reason": { "type": "string" }
+              },
+              "required": ["kind", "name", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "limits": { "type": "string" }
+        },
+        "required": [
+          "refresh_id",
+          "passed",
+          "checked_at",
+          "findings",
+          "columns",
+          "rows",
+          "values",
+          "originals",
+          "allowed",
+          "notes",
+          "json_losses",
+          "emptied_links",
+          "left_out",
+          "limits"
+        ],
+        "additionalProperties": false
+      },
+      "Column": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "table_id": { "$ref": "#/components/schemas/Id" },
+          "table": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "nullable": { "type": "boolean" },
+          "unique": { "type": "boolean" },
+          "generated": { "type": "boolean" },
+          "problem": { "type": ["string", "null"] },
+          "state": { "$ref": "#/components/schemas/ColumnState" },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": { "type": "string" },
+                  "confidence": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "reason": { "type": ["string", "null"] }
+                },
+                "required": ["kind", "confidence", "reason"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "masks": { "type": "array", "items": { "type": "string" } },
+          "proposed_mask": {
+            "anyOf": [{ "$ref": "#/components/schemas/Mask" }, { "type": "null" }]
+          },
+          "mask": { "anyOf": [{ "$ref": "#/components/schemas/Mask" }, { "type": "null" }] },
+          "reason": { "type": ["string", "null"] },
+          "name_hits_reason": { "type": ["string", "null"] },
+          "decided_by": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "decided_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "json_paths": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": { "type": "string" },
+                    "kind": { "type": ["string", "null"] }
+                  },
+                  "required": ["path", "kind"],
+                  "additionalProperties": false
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "example_fake": { "type": ["string", "null"] }
+        },
+        "required": [
+          "id",
+          "table_id",
+          "table",
+          "name",
+          "type",
+          "nullable",
+          "unique",
+          "generated",
+          "problem",
+          "state",
+          "suggestion",
+          "masks",
+          "proposed_mask",
+          "mask",
+          "reason",
+          "name_hits_reason",
+          "decided_by",
+          "decided_at",
+          "json_paths",
+          "example_fake"
+        ],
+        "additionalProperties": false
+      },
+      "ColumnChange": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "at": { "$ref": "#/components/schemas/Time" },
+          "by": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": { "$ref": "#/components/schemas/Id" },
+                  "name": { "type": "string" }
+                },
+                "required": ["id", "name"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "action": { "type": "string" },
+          "from": {
+            "type": "object",
+            "properties": {
+              "state": { "$ref": "#/components/schemas/ColumnState" },
+              "mask_kind": { "type": ["string", "null"] },
+              "options": {
+                "type": "object",
+                "propertyNames": { "type": "string" },
+                "additionalProperties": {}
+              },
+              "reason": { "type": ["string", "null"] },
+              "name_hits_reason": { "type": ["string", "null"] },
+              "for_type": { "type": "string" }
+            },
+            "required": ["state", "mask_kind", "options", "reason", "name_hits_reason", "for_type"],
+            "additionalProperties": false
+          },
+          "to": {
+            "type": "object",
+            "properties": {
+              "state": { "$ref": "#/components/schemas/ColumnState" },
+              "mask_kind": { "type": ["string", "null"] },
+              "options": {
+                "type": "object",
+                "propertyNames": { "type": "string" },
+                "additionalProperties": {}
+              },
+              "reason": { "type": ["string", "null"] },
+              "name_hits_reason": { "type": ["string", "null"] },
+              "for_type": { "type": "string" }
+            },
+            "required": ["state", "mask_kind", "options", "reason", "name_hits_reason", "for_type"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "at", "by", "action", "from", "to"],
+        "additionalProperties": false
+      },
+      "ColumnState": { "type": "string", "enum": ["needs_review", "masked", "kept", "left_out"] },
+      "Copy": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "source_id": { "$ref": "#/components/schemas/Id" },
+          "name": { "type": "string" },
+          "state": { "$ref": "#/components/schemas/CopyState" },
+          "shared": { "type": "boolean" },
+          "owner_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "token_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "refresh_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "data_as_of": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "size_bytes": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "expires_at": { "$ref": "#/components/schemas/Time" },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "why": { "type": ["string", "null"] },
+          "reset_requested": { "type": "boolean" },
+          "connection": {
+            "type": "object",
+            "properties": {
+              "host": { "type": "string" },
+              "port": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "database": { "type": "string" },
+              "user": { "type": "string" },
+              "password": { "type": "string" }
+            },
+            "required": ["host", "port", "database", "user"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "name",
+          "state",
+          "shared",
+          "owner_id",
+          "token_id",
+          "refresh_id",
+          "data_as_of",
+          "size_bytes",
+          "expires_at",
+          "created_at",
+          "why",
+          "reset_requested",
+          "connection"
+        ],
+        "additionalProperties": false
+      },
+      "CopyState": {
+        "type": "string",
+        "enum": ["requested", "ready", "closed", "failed", "expired", "deleted"]
+      },
+      "DatabaseObject": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "kind": { "type": "string" },
+          "identity": { "type": "string" },
+          "reason": { "type": "string" },
+          "fingerprint": { "type": "string" },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "keep": { "type": "boolean" },
+                  "reason": { "type": "string" },
+                  "decided_by": { "$ref": "#/components/schemas/Id" },
+                  "decided_at": { "$ref": "#/components/schemas/Time" },
+                  "current": { "type": "boolean" }
+                },
+                "required": ["keep", "reason", "decided_by", "decided_at", "current"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["id", "kind", "identity", "reason", "fingerprint", "rule"],
+        "additionalProperties": false
+      },
+      "Empty": { "type": "object", "properties": {}, "additionalProperties": false },
+      "Health": {
+        "type": "object",
+        "properties": { "status": { "type": "string", "const": "ok" } },
+        "required": ["status"],
+        "additionalProperties": false
+      },
+      "HistoryEntry": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "at": { "$ref": "#/components/schemas/Time" },
+          "action": { "type": "string" },
+          "subject": { "type": "string" },
+          "by": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": { "type": "string", "const": "person" },
+                      "id": { "$ref": "#/components/schemas/Id" },
+                      "name": { "type": "string" }
+                    },
+                    "required": ["kind", "id", "name"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": { "type": "string", "const": "token" },
+                      "id": { "$ref": "#/components/schemas/Id" },
+                      "name": { "type": "string" }
+                    },
+                    "required": ["kind", "id", "name"],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              { "type": "null" }
+            ]
+          },
+          "details": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": {}
+          }
+        },
+        "required": ["id", "at", "action", "subject", "by", "details"],
+        "additionalProperties": false
+      },
+      "Id": { "type": "string", "format": "uuid" },
+      "Invitation": {
+        "type": "object",
+        "properties": {
+          "person": { "$ref": "#/components/schemas/Person" },
+          "link": { "type": "string", "format": "uri" },
+          "expires_at": { "$ref": "#/components/schemas/Time" }
+        },
+        "required": ["person", "link", "expires_at"],
+        "additionalProperties": false
+      },
+      "Link": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "child_table_id": { "$ref": "#/components/schemas/Id" },
+          "child": { "type": "string" },
+          "child_columns": { "type": "array", "items": { "type": "string" } },
+          "parent_table_id": { "$ref": "#/components/schemas/Id" },
+          "parent": { "type": "string" },
+          "parent_columns": { "type": "array", "items": { "type": "string" } },
+          "only_when": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "column": { "type": "string", "minLength": 1, "maxLength": 63 },
+                  "equals": { "type": "string", "maxLength": 500 }
+                },
+                "required": ["column", "equals"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "declared": { "type": "boolean" },
+          "nullable": { "type": "boolean" },
+          "indexed": { "type": "boolean" },
+          "mode": { "anyOf": [{ "$ref": "#/components/schemas/LinkMode" }, { "type": "null" }] }
+        },
+        "required": [
+          "id",
+          "child_table_id",
+          "child",
+          "child_columns",
+          "parent_table_id",
+          "parent",
+          "parent_columns",
+          "only_when",
+          "declared",
+          "nullable",
+          "indexed",
+          "mode"
+        ],
+        "additionalProperties": false
+      },
+      "LinkMode": { "type": "string", "enum": ["follow", "required", "soft", "cut"] },
+      "Mask": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string" },
+          "options": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": {}
+          }
+        },
+        "required": ["kind", "options"],
+        "additionalProperties": false
+      },
+      "NewToken": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "name": { "type": "string" },
+          "role": { "$ref": "#/components/schemas/Role" },
+          "prefix": { "type": "string" },
+          "expires_at": { "$ref": "#/components/schemas/Time" },
+          "revoked": { "type": "boolean" },
+          "created_by": { "$ref": "#/components/schemas/Id" },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "token": { "type": "string" }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "prefix",
+          "expires_at",
+          "revoked",
+          "created_by",
+          "created_at",
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "Person": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "email": { "type": ["string", "null"] },
+          "name": { "type": "string" },
+          "is_admin": { "type": "boolean" },
+          "disabled": { "type": "boolean" },
+          "joined": { "type": "boolean" },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source_id": { "$ref": "#/components/schemas/Id" },
+                "role": { "$ref": "#/components/schemas/Role" }
+              },
+              "required": ["source_id", "role"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "name",
+          "is_admin",
+          "disabled",
+          "joined",
+          "created_at",
+          "roles"
+        ],
+        "additionalProperties": false
+      },
+      "Plan": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "state": { "type": "string", "enum": ["queued", "running", "done", "failed"] },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "finished_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "error": { "type": ["string", "null"] },
+          "result": { "anyOf": [{ "$ref": "#/components/schemas/PlanResult" }, { "type": "null" }] }
+        },
+        "required": ["id", "state", "created_at", "finished_at", "error", "result"],
+        "additionalProperties": false
+      },
+      "PlanResult": {
+        "type": "object",
+        "properties": {
+          "data_as_of": { "$ref": "#/components/schemas/Time" },
+          "root": {
+            "type": "object",
+            "properties": { "schema": { "type": "string" }, "name": { "type": "string" } },
+            "required": ["schema", "name"],
+            "additionalProperties": false
+          },
+          "share": { "type": "number" },
+          "rows": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+          "bytes": { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "code": { "type": "string" }, "message": { "type": "string" } },
+              "required": ["code", "message"],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "code": { "type": "string" }, "message": { "type": "string" } },
+              "required": ["code", "message"],
+              "additionalProperties": false
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "schema": { "type": "string" },
+                "name": { "type": "string" },
+                "rows": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "estimate": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "reason": { "type": "string" },
+                "through": { "type": "array", "items": { "type": "string" } }
+              },
+              "required": ["schema", "name", "rows", "estimate", "reason", "through"],
+              "additionalProperties": false
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "child": {
+                  "type": "object",
+                  "properties": { "schema": { "type": "string" }, "name": { "type": "string" } },
+                  "required": ["schema", "name"],
+                  "additionalProperties": false
+                },
+                "parent": {
+                  "type": "object",
+                  "properties": { "schema": { "type": "string" }, "name": { "type": "string" } },
+                  "required": ["schema", "name"],
+                  "additionalProperties": false
+                },
+                "child_columns": { "type": "array", "items": { "type": "string" } },
+                "parent_columns": { "type": "array", "items": { "type": "string" } },
+                "only_when": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "column": { "type": "string", "minLength": 1, "maxLength": 63 },
+                        "equals": { "type": "string", "maxLength": 500 }
+                      },
+                      "required": ["column", "equals"],
+                      "additionalProperties": false
+                    },
+                    { "type": "null" }
+                  ]
+                },
+                "mode": { "$ref": "#/components/schemas/LinkMode" },
+                "chosen": { "type": "boolean" },
+                "added": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "filled": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "emptied": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "child",
+                "parent",
+                "child_columns",
+                "parent_columns",
+                "only_when",
+                "mode",
+                "chosen",
+                "added",
+                "filled",
+                "emptied"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "most_rows_through": { "type": ["string", "null"] },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string" },
+                "name": { "type": "string" },
+                "reason": { "type": "string" }
+              },
+              "required": ["kind", "name", "reason"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "data_as_of",
+          "root",
+          "share",
+          "rows",
+          "bytes",
+          "problems",
+          "warnings",
+          "tables",
+          "links",
+          "most_rows_through",
+          "left_out"
+        ],
+        "additionalProperties": false
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string" },
+          "title": { "type": "string" },
+          "status": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "invalid_request",
+              "not_signed_in",
+              "token_expired",
+              "role_too_low",
+              "not_found",
+              "column_changed",
+              "refresh_running",
+              "no_checked_refresh",
+              "copy_limit_reached",
+              "name_in_use",
+              "in_progress",
+              "source_can_write",
+              "unsupported_version",
+              "reason_required",
+              "mask_does_not_fit",
+              "mask_options_refused",
+              "link_cannot_be_cut",
+              "row_limit_exceeded",
+              "key_budget_exceeded",
+              "too_many_requests",
+              "not_enough_space",
+              "not_ready",
+              "internal"
+            ]
+          },
+          "detail": { "type": "string" },
+          "subjects": { "type": "array", "items": { "type": "string" } },
+          "request_id": { "type": "string" }
+        },
+        "required": ["type", "title", "status", "code", "detail", "subjects", "request_id"],
+        "additionalProperties": false
+      },
+      "Problems": {
+        "type": "object",
+        "properties": {
+          "read_error": {
+            "anyOf": [{ "$ref": "#/components/schemas/ReadError" }, { "type": "null" }]
+          },
+          "not_copied": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "type": "string" },
+                "name": { "type": "string" },
+                "reason": { "type": "string" }
+              },
+              "required": ["kind", "name", "reason"],
+              "additionalProperties": false
+            }
+          },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/Id" },
+                "table": { "type": "string" },
+                "problem": { "type": "string" }
+              },
+              "required": ["id", "table", "problem"],
+              "additionalProperties": false
+            }
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/Id" },
+                "table": { "type": "string" },
+                "column": { "type": "string" },
+                "problem": { "type": "string" }
+              },
+              "required": ["id", "table", "column", "problem"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["read_error", "not_copied", "tables", "columns"],
+        "additionalProperties": false
+      },
+      "ReadError": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "problem": { "type": "string" },
+                "fix": { "type": ["string", "null"] }
+              },
+              "required": ["problem", "fix"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["code", "message", "problems"],
+        "additionalProperties": false
+      },
+      "Refresh": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "source_id": { "$ref": "#/components/schemas/Id" },
+          "state": { "$ref": "#/components/schemas/RefreshState" },
+          "step": { "type": ["string", "null"] },
+          "rules_version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "data_as_of": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "size_bytes": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "waiting_columns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "started_by": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "token_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "finished_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "step": { "type": ["string", "null"] },
+                  "message": { "type": "string" }
+                },
+                "required": ["step", "message"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "cancel_requested": { "type": "boolean" },
+          "withdrawn_reason": { "type": ["string", "null"] },
+          "check_passed": { "type": ["boolean", "null"] }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "state",
+          "step",
+          "rules_version",
+          "data_as_of",
+          "size_bytes",
+          "waiting_columns",
+          "started_by",
+          "token_id",
+          "created_at",
+          "finished_at",
+          "error",
+          "cancel_requested",
+          "withdrawn_reason",
+          "check_passed"
+        ],
+        "additionalProperties": false
+      },
+      "RefreshDetail": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "source_id": { "$ref": "#/components/schemas/Id" },
+          "state": { "$ref": "#/components/schemas/RefreshState" },
+          "step": { "type": ["string", "null"] },
+          "rules_version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "data_as_of": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "size_bytes": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "waiting_columns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "started_by": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "token_id": { "anyOf": [{ "$ref": "#/components/schemas/Id" }, { "type": "null" }] },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "finished_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "error": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "step": { "type": ["string", "null"] },
+                  "message": { "type": "string" }
+                },
+                "required": ["step", "message"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "cancel_requested": { "type": "boolean" },
+          "withdrawn_reason": { "type": ["string", "null"] },
+          "check_passed": { "type": ["boolean", "null"] },
+          "tables": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "table": { "type": "string" },
+                "rows_chosen": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "rows_read": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "rows_loaded": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "links_emptied": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["table", "rows_chosen", "rows_read", "rows_loaded", "links_emptied"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "id",
+          "source_id",
+          "state",
+          "step",
+          "rules_version",
+          "data_as_of",
+          "size_bytes",
+          "waiting_columns",
+          "started_by",
+          "token_id",
+          "created_at",
+          "finished_at",
+          "error",
+          "cancel_requested",
+          "withdrawn_reason",
+          "check_passed",
+          "tables"
+        ],
+        "additionalProperties": false
+      },
+      "RefreshState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "reading",
+          "building",
+          "checking",
+          "released",
+          "failed",
+          "cancelled",
+          "retired",
+          "withdrawn"
+        ]
+      },
+      "Role": { "type": "string", "enum": ["developer", "reviewer"] },
+      "RulesSaved": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "rules_changed": { "type": "boolean" }
+        },
+        "required": ["waiting", "rules_changed"],
+        "additionalProperties": false
+      },
+      "Session": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "object",
+            "properties": {
+              "id": { "$ref": "#/components/schemas/Id" },
+              "email": { "type": "string" },
+              "name": { "type": "string" },
+              "is_admin": { "type": "boolean" }
+            },
+            "required": ["id", "email", "name", "is_admin"],
+            "additionalProperties": false
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "$ref": "#/components/schemas/Id" },
+                "name": { "type": "string" },
+                "role": { "type": "string", "enum": ["developer", "reviewer", "admin"] }
+              },
+              "required": ["id", "name", "role"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["person", "sources"],
+        "additionalProperties": false
+      },
+      "Settings": {
+        "type": "object",
+        "properties": {
+          "limits": {
+            "type": "object",
+            "properties": {
+              "connections": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              },
+              "minutes": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              },
+              "keys": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              },
+              "fingerprints": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              },
+              "copies": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              },
+              "days": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              },
+              "most_days": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "chosen": { "type": "boolean" },
+                  "built_in": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "most": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["value", "chosen", "built_in", "most"],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "connections",
+              "minutes",
+              "keys",
+              "fingerprints",
+              "copies",
+              "days",
+              "most_days"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": ["limits"],
+        "additionalProperties": false
+      },
+      "Slice": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "root_table_id": { "$ref": "#/components/schemas/Id" },
+              "root": { "type": "string" },
+              "share": { "type": "number" },
+              "row_limit": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "always_include": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["root_table_id", "root", "share", "row_limit", "always_include"],
+            "additionalProperties": false
+          },
+          { "type": "null" }
+        ]
+      },
+      "Source": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "name": { "type": "string" },
+          "state": { "type": "string", "enum": ["new", "ready", "failed"] },
+          "server_version": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "checked_at": { "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }] },
+          "read_error": {
+            "anyOf": [{ "$ref": "#/components/schemas/ReadError" }, { "type": "null" }]
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "latest_refresh": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": { "$ref": "#/components/schemas/Id" },
+                  "state": { "type": "string" },
+                  "data_as_of": {
+                    "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }]
+                  },
+                  "finished_at": {
+                    "anyOf": [{ "$ref": "#/components/schemas/Time" }, { "type": "null" }]
+                  }
+                },
+                "required": ["id", "state", "data_as_of", "finished_at"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "role": { "type": "string", "enum": ["developer", "reviewer", "admin"] },
+          "created_at": { "$ref": "#/components/schemas/Time" },
+          "address": {
+            "type": "object",
+            "properties": {
+              "host": { "type": "string", "minLength": 1, "maxLength": 253 },
+              "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+              "database": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "username": { "type": "string", "minLength": 1, "maxLength": 63 },
+              "tls_mode": { "$ref": "#/components/schemas/TlsMode" },
+              "has_tls_authority": { "type": "boolean" }
+            },
+            "required": ["host", "port", "database", "username", "tls_mode", "has_tls_authority"],
+            "additionalProperties": false
+          },
+          "settings": { "$ref": "#/components/schemas/SourceSettings" },
+          "schedule": { "type": ["string", "null"] }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "server_version",
+          "checked_at",
+          "read_error",
+          "waiting",
+          "latest_refresh",
+          "role",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "SourceSettings": {
+        "type": "object",
+        "properties": {
+          "connections": { "type": "integer", "minimum": 1, "maximum": 16 },
+          "minutes": { "type": "integer", "minimum": 1, "maximum": 1440 },
+          "keys": { "type": "integer", "minimum": 1, "maximum": 500000000 },
+          "fingerprints": { "type": "integer", "minimum": 1, "maximum": 200000000 },
+          "copies": { "type": "integer", "minimum": 1, "maximum": 1000 },
+          "days": { "type": "integer", "minimum": 1, "maximum": 365 },
+          "most_days": { "type": "integer", "minimum": 1, "maximum": 365 },
+          "language": { "type": "string", "enum": ["en", "fr", "ar"] },
+          "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+        },
+        "additionalProperties": false
+      },
+      "Table": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "schema": { "type": "string" },
+          "name": { "type": "string" },
+          "key_columns": { "type": "array", "items": { "type": "string" } },
+          "row_estimate": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "problem": { "type": ["string", "null"] },
+          "columns": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "schema",
+          "name",
+          "key_columns",
+          "row_estimate",
+          "problem",
+          "columns",
+          "waiting"
+        ],
+        "additionalProperties": false
+      },
+      "Time": { "type": "string", "format": "date-time" },
+      "TlsMode": { "type": "string", "enum": ["verify-full", "verify-ca", "require", "disable"] },
+      "Token": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/Id" },
+          "name": { "type": "string" },
+          "role": { "$ref": "#/components/schemas/Role" },
+          "prefix": { "type": "string" },
+          "expires_at": { "$ref": "#/components/schemas/Time" },
+          "revoked": { "type": "boolean" },
+          "created_by": { "$ref": "#/components/schemas/Id" },
+          "created_at": { "$ref": "#/components/schemas/Time" }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "prefix",
+          "expires_at",
+          "revoked",
+          "created_by",
+          "created_at"
+        ],
+        "additionalProperties": false
+      },
+      "Withdrawn": {
+        "type": "object",
+        "properties": {
+          "refresh": { "$ref": "#/components/schemas/RefreshDetail" },
+          "copies_closed": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["refresh", "copies_closed"],
+        "additionalProperties": false
+      }
+    },
+    "securitySchemes": {
+      "session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "decoyline_session",
+        "description": "For people. Every change also needs the header x-decoyline-request: 1."
+      },
+      "token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "For CI: a token of one source."
+      }
+    },
+    "responses": {
+      "Problem": {
+        "description": "What went wrong (RFC 9457). It never holds a value from a source.",
+        "content": {
+          "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+        }
+      }
+    }
+  }
+}

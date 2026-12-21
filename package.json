@@ -17,6 +17,7 @@
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",
     "test:integration:all": "DECOYLINE_PG_VERSIONS=15,16,17,18,19 pnpm test:integration",
+    "openapi:write": "node scripts/openapi.ts",
     "leak:check": "node scripts/leak-check.ts",
     "secrets:scan": "sh scripts/gitleaks.sh",
     "audit:deps": "pnpm audit --audit-level high",
