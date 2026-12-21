@@ -23,6 +23,8 @@ const fields = {
   COPIES_PUBLIC_HOST: z.string().min(1),
   COPIES_PUBLIC_PORT: port.default(5432),
   PORT: port,
+  /** The built interface; not set: the api serves only itself (ADR-027). */
+  WEB_DIR: z.string().min(1).optional(),
   METRICS_PORT: port,
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 } as const;
