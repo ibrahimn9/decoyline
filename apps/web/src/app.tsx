@@ -1,5 +1,5 @@
 import type { Session } from '@decoyline/contracts';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
 
 import { useFollowed, useSession } from './api/queries.ts';
@@ -10,16 +10,17 @@ import { ProofScreen } from './screens/proof.tsx';
 import { SignInScreen, WelcomeScreen } from './screens/sign-in.tsx';
 import { SliceScreen } from './screens/slice.tsx';
 import { Header } from './ui/header.tsx';
+import { later } from './ui/later.tsx';
 import { Loading, Notice, Problem, Title } from './ui/parts.tsx';
 import { PlaceContext } from './ui/place.tsx';
 import type { Place } from './ui/place.tsx';
 
 // Most people never open these.
-const ConnectScreen = lazy(() => import('./screens/connect.tsx'));
-const DatabaseScreen = lazy(() => import('./screens/database.tsx'));
-const HistoryScreen = lazy(() => import('./screens/history.tsx'));
-const PeopleScreen = lazy(() => import('./screens/people.tsx'));
-const LimitsScreen = lazy(() => import('./screens/limits.tsx'));
+const ConnectScreen = later('/connect', () => import('./screens/connect.tsx'));
+const DatabaseScreen = later('/database', () => import('./screens/database.tsx'));
+const HistoryScreen = later('/history', () => import('./screens/history.tsx'));
+const PeopleScreen = later('/people', () => import('./screens/people.tsx'));
+const LimitsScreen = later('/limits', () => import('./screens/limits.tsx'));
 
 export function App() {
   return (
