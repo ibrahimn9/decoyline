@@ -390,9 +390,12 @@ describe('a worker that dies', () => {
         const place = `${step} after ${after} ms`;
         const left = await find(id);
         // Nobody can be let in by a master that wasn't released: it has no copy, and is closed.
+        // A master is born refusing every connection, and PUBLIC loses its rights in the next
+        // statement: killed between the two, it still lets nobody in.
         const open = await onCopies(
           `SELECT datname::text AS name FROM pg_database
-           WHERE datname ~ '^dl_' AND has_database_privilege('public', oid, 'CONNECT')`,
+           WHERE datname ~ '^dl_' AND datallowconn
+             AND has_database_privilege('public', oid, 'CONNECT')`,
         );
         expect(open, place).toEqual([]);
 
