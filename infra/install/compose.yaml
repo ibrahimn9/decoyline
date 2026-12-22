@@ -1,0 +1,159 @@
+# Decoyline on one machine: `docker compose up -d` in this folder, after the steps in the README.
+# Every setting comes from .env (see .env.example). Nothing here sends anything to the internet.
+name: decoyline
+
+x-postgres: &postgres
+  healthcheck:
+    test: ['CMD-SHELL', 'pg_isready -q -h 127.0.0.1 -U postgres']
+    interval: 2s
+    timeout: 3s
+    retries: 60
+  stop_grace_period: 60s
+  restart: unless-stopped
+
+x-program: &program
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ['/tmp']
+  security_opt: ['no-new-privileges:true']
+  environment: &common
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+
+# The images are built from this repository unless DECOYLINE_API_IMAGE and DECOYLINE_WORKER_IMAGE
+# name released ones, with DECOYLINE_PULL=always. Building never asks a registry for our images.
+x-api-image: &api-image
+  image: ${DECOYLINE_API_IMAGE:-decoyline-api:local}
+  pull_policy: ${DECOYLINE_PULL:-build}
+  build: { context: ../.., target: api }
+
+x-worker-image: &worker-image
+  image: ${DECOYLINE_WORKER_IMAGE:-decoyline-worker:local}
+  pull_policy: ${DECOYLINE_PULL:-build}
+  build: { context: ../.., target: worker }
+
+services:
+  # Our own database: rules, jobs, history. Never a value from a source.
+  meta:
+    <<: *postgres
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_PASSWORD: ${META_ADMIN_PASSWORD:?set in .env}
+      POSTGRES_DB: decoyline
+    volumes: ['meta-data:/var/lib/postgresql']
+    networks: [meta]
+
+  # Masters and copies. Developers connect here. It must have the major version of the source.
+  copies:
+    <<: *postgres
+    image: ${COPIES_IMAGE:-postgres:18.7-alpine}
+    environment:
+      POSTGRES_PASSWORD: ${COPIES_ADMIN_PASSWORD:?set in .env}
+      COPIES_WORKER_PASSWORD: ${COPIES_WORKER_PASSWORD:?set in .env}
+    command: ['postgres', '-c', 'max_connections=200']
+    ports: ['${COPIES_BIND:-127.0.0.1}:${COPIES_PUBLIC_PORT:-5433}:5432']
+    volumes:
+      - copies-data:/var/lib/postgresql
+      - ../compose/copies-init:/docker-entrypoint-initdb.d:ro
+    networks: [copies]
+
+  # Brings our database up to date, once, under a lock, and then stops. Runs again at each start,
+  # so an upgrade is: pull, start.
+  migrate:
+    <<: [*program, *api-image]
+    restart: 'no'
+    command: ['node', 'packages/db/src/cli/migrate.ts']
+    environment:
+      <<: *common
+      DATABASE_MIGRATE_URL: postgres://postgres:${META_ADMIN_PASSWORD}@meta:5432/decoyline
+      DATABASE_API_PASSWORD: ${DATABASE_API_PASSWORD:?set in .env}
+      DATABASE_WORKER_PASSWORD: ${DATABASE_WORKER_PASSWORD:?set in .env}
+    depends_on:
+      meta: { condition: service_healthy }
+    networks: [meta]
+
+  # The key pair that seals source passwords: `docker compose run --rm keys`, once. It prints the
+  # public key for .env. The private key stays in the volume, which only the worker mounts.
+  keys:
+    <<: [*program, *worker-image]
+    restart: 'no'
+    profiles: [setup]
+    command: ['node', 'packages/runtime/src/cli/create-keys.ts', '/keys/seal.key']
+    volumes: ['keys:/keys']
+    network_mode: none
+
+  api:
+    <<: [*program, *api-image]
+    environment:
+      <<: *common
+      DATABASE_URL: postgres://decoyline_api:${DATABASE_API_PASSWORD}@meta:5432/decoyline
+      # Printed by `docker compose run --rm keys`; the api refuses to start without it.
+      SEAL_PUBLIC_KEY: ${SEAL_PUBLIC_KEY:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:4000}
+      COPIES_PUBLIC_HOST: ${COPIES_PUBLIC_HOST:-localhost}
+      COPIES_PUBLIC_PORT: ${COPIES_PUBLIC_PORT:-5433}
+    ports: ['${API_BIND:-127.0.0.1}:${API_PORT:-4000}:4000']
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [meta, web]
+
+  # The only program that reaches a source or opens secrets. One at a time (ADR-025).
+  worker:
+    <<: [*program, *worker-image]
+    environment:
+      <<: *common
+      DATABASE_URL: postgres://decoyline_worker:${DATABASE_WORKER_PASSWORD}@meta:5432/decoyline
+      COPIES_URL: postgres://decoyline_copies:${COPIES_WORKER_PASSWORD}@copies:5432/postgres
+      COPIES_DISK_GB: ${COPIES_DISK_GB:?set in .env}
+      SEAL_PRIVATE_KEY_FILE: /keys/seal.key
+    volumes: ['keys:/keys:ro']
+    # Memory holds originals: no core files.
+    ulimits: { core: 0 }
+    stop_grace_period: 60s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      copies: { condition: service_healthy }
+    networks: [meta, copies, sources]
+
+  # An invented shop to try Decoyline with: `docker compose --profile sample up -d`. Its address,
+  # from the worker, is sample:5432, database shop, account decoyline_reader.
+  sample:
+    <<: *postgres
+    image: ${COPIES_IMAGE:-postgres:18.7-alpine}
+    profiles: [sample]
+    environment:
+      POSTGRES_PASSWORD: ${SAMPLE_ADMIN_PASSWORD:-sample_only}
+      POSTGRES_DB: shop
+      SOURCE_READER_PASSWORD: ${SAMPLE_READER_PASSWORD:-reader_only}
+    tmpfs: ['/var/lib/postgresql']
+    volumes: ['../../packages/testing/sample-source:/docker-entrypoint-initdb.d:ro']
+    networks: [sources]
+
+  # TLS in front of the api, with certificates from Let's Encrypt for DOMAIN:
+  # `docker compose --profile tls up -d`, with PUBLIC_URL=https://DOMAIN and API_BIND unset.
+  proxy:
+    image: caddy:2.10-alpine
+    profiles: [tls]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ['80:80', '443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    networks: [web]
+
+networks:
+  # Our database: only the migration, the api and the worker.
+  meta:
+    internal: true
+  # The copies server and the worker. Developers reach the copies server through its port.
+  copies:
+  # Production databases, reached by the worker only.
+  sources:
+  web:
+
+volumes:
+  meta-data:
+  copies-data:
+  keys:
+  caddy-data:

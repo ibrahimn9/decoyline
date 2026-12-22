@@ -1,0 +1,4 @@
+# TLS for the api and the interface. Caddy gets and renews the certificate for DOMAIN.
+{$DOMAIN} {
+	reverse_proxy api:4000
+}

@@ -1,0 +1,16 @@
+# Only what the images are built from. Nothing private, nothing generated, no data.
+**/node_modules
+**/dist
+**/.stack
+**/test-results
+**/coverage
+**/.env
+**/.env.*
+!**/.env.example
+.git
+.claude
+planning
+requirements
+system-design
+reports
+infra/compose
