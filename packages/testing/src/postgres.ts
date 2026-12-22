@@ -42,6 +42,13 @@ export interface PostgresOptions {
   settings?: Record<string, string>;
   /** Size of the disk its data is on, as in `320m`. As large as needed when left out. */
   disk?: string;
+  /**
+   * A Docker volume for its data instead of memory, for measuring. It stays when the server stops,
+   * and the server is asked to end in order, so that the next one can start with it.
+   */
+  volume?: string;
+  /** Memory and shared memory of the container, in GB. As large as needed when left out. */
+  memory?: number;
 }
 
 export interface TestPostgres {
@@ -61,7 +68,7 @@ export interface TestPostgres {
 export async function startPostgres(options: PostgresOptions = {}): Promise<TestPostgres> {
   const major = options.major ?? DEFAULT_MAJOR;
   const settings = { fsync: 'off', synchronous_commit: 'off', ...options.settings };
-  const container = await new PostgreSqlContainer(options.image ?? IMAGES[major])
+  const prepared = new PostgreSqlContainer(options.image ?? IMAGES[major])
     .withDatabase(options.database ?? 'postgres')
     .withUsername('postgres')
     .withPassword('postgres_test')
@@ -75,15 +82,21 @@ export async function startPostgres(options: PostgresOptions = {}): Promise<Test
     .withCommand([
       'postgres',
       ...Object.entries(settings).flatMap(([name, value]) => ['-c', `${name}=${value}`]),
-    ])
-    // The images moved their data directory in version 18.
-    .withTmpFs({
-      [major >= 18 && options.image === undefined
-        ? '/var/lib/postgresql'
-        : '/var/lib/postgresql/data']:
-        options.disk === undefined ? 'rw' : `rw,size=${options.disk}`,
-    })
-    .start();
+    ]);
+  // The images moved their data directory in version 18.
+  const data =
+    major >= 18 && options.image === undefined ? '/var/lib/postgresql' : '/var/lib/postgresql/data';
+  if (options.volume === undefined) {
+    prepared.withTmpFs({ [data]: options.disk === undefined ? 'rw' : `rw,size=${options.disk}` });
+  } else {
+    prepared.withBindMounts([{ source: options.volume, target: data }]).withStartupTimeout(600_000);
+  }
+  if (options.memory !== undefined) {
+    prepared
+      .withResourcesQuota({ memory: options.memory })
+      .withSharedMemorySize(options.memory * 1024 ** 3);
+  }
+  const container = await prepared.start();
 
   return {
     adminUrl: container.getConnectionUri(),
@@ -118,7 +131,7 @@ export async function startPostgres(options: PostgresOptions = {}): Promise<Test
       return output.split('\n').filter((line) => line.startsWith('/'));
     },
     async stop() {
-      await container.stop();
+      await container.stop(options.volume === undefined ? {} : { timeout: 120_000 });
     },
   };
 }

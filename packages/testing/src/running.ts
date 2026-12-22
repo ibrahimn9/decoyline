@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { startPostgres, urlFor } from './postgres.ts';
 import { PG_TOOLS, startCopiesServer, startSampleSource } from './sample-source.ts';
-import type { SampleSource } from './sample-source.ts';
+import type { SampleSource, TestCopies } from './sample-source.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const PASSWORDS = { api: 'api_test', worker: 'worker_test' };
@@ -19,6 +19,10 @@ export interface RunningDecoyline {
   /** Makes the first admin, once. */
   welcomeLink: string;
   source: SampleSource;
+  /** Of our database. */
+  metaUrl: string;
+  /** The process that reads, masks and checks. */
+  workerPid: number;
   /** What the api and the worker wrote so far. */
   log: () => string;
   stop: () => Promise<void>;
@@ -64,10 +68,19 @@ const endOf = async ({ child, ended }: { child: ChildProcess; ended: Promise<unk
 
 /**
  * The api with the built interface, the worker, our database, a copies server and the sample
- * source. Needs `pnpm build` first. The two ports after `port` are for metrics.
+ * source. Needs `pnpm build` first. The two ports after `port` are for metrics. Other servers can
+ * be given instead of the last two: they are stopped with the rest.
  */
-export async function startDecoyline(port: number, webDir: string): Promise<RunningDecoyline> {
-  const servers = await Promise.all([startPostgres(), startCopiesServer(), startSampleSource()]);
+export async function startDecoyline(
+  port: number,
+  webDir: string,
+  given?: { copies: TestCopies; source: SampleSource; workerOptions?: string },
+): Promise<RunningDecoyline> {
+  const servers = await Promise.all([
+    startPostgres(),
+    given?.copies ?? startCopiesServer(),
+    given?.source ?? startSampleSource(),
+  ]);
   const [meta, copies, source] = servers;
   const folder = await mkdtemp(join(tmpdir(), 'decoyline-run-'));
   const programs: ReturnType<typeof run>[] = [];
@@ -107,12 +120,21 @@ export async function startDecoyline(port: number, webDir: string): Promise<Runn
       COPIES_DISK_GB: '100',
       PG_TOOLS_DIR: PG_TOOLS,
       METRICS_PORT: String(port + 2),
+      NODE_OPTIONS: given?.workerOptions ?? '',
     });
     programs.push(api, worker);
     await Promise.all([untilReady(url, api), untilReady(`http://localhost:${port + 2}`, worker)]);
     const welcomeLink = /http\S+\/welcome\?first=1#[\w-]+/.exec(api.output())?.[0];
     if (welcomeLink === undefined) throw new Error('the api wrote no link for the first admin');
-    return { url, welcomeLink, source, log: () => api.output() + worker.output(), stop };
+    return {
+      url,
+      welcomeLink,
+      source,
+      metaUrl: meta.adminUrl,
+      workerPid: worker.child.pid ?? 0,
+      log: () => api.output() + worker.output(),
+      stop,
+    };
   } catch (error) {
     await stop();
     throw error;

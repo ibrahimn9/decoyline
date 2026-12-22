@@ -1,10 +1,10 @@
-// A person who uses the real API, for `pnpm leak:check`. Keeps every answer, so that all of them
-// can be searched.
+// A person who uses the real API, for `pnpm leak:check` and the load report. Keeps every answer,
+// so that all of them can be searched.
 
 import type { Scope } from '../apps/api/src/http/endpoint.ts';
 import { ENDPOINTS } from '../apps/api/src/endpoints/index.ts';
 
-type Method = 'GET' | 'POST';
+type Method = 'GET' | 'POST' | 'PUT';
 
 export class ApiClient {
   readonly #url: string;
