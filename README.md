@@ -25,6 +25,9 @@ click.
 Developers get data real enough to find bugs. No real person's data reaches a laptop, a test
 server or a log.
 
+The [case study](https://ibrahimhamdani.dev/projects/decoyline) tells how it was built: the hard
+parts, the decisions and the measured results.
+
 ## Why
 
 Teams test with production data because invented data misses the bugs that real data has. Copying

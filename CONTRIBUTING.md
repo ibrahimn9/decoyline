@@ -82,4 +82,12 @@ documents are kept outside this repository; the comment says what matters where 
 - One change per pull request, with its tests, and with the checks passing.
 - Say in the description what you measured, and how. Write only numbers you ran.
 
+## Releases
+
+1. Set the version in `package.json`, and give its heading in [CHANGELOG.md](CHANGELOG.md) the
+   release date: `## [0.2.0] - 2027-01-15`.
+2. Once CI has passed on that commit, push the tag `v0.2.0` on it. The release workflow checks that
+   the three agree, publishes the api and worker images to the GitHub container registry and
+   writes the GitHub release from the changelog.
+
 By contributing, you agree that your work is published under the [MIT licence](LICENSE).

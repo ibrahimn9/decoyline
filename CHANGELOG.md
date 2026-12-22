@@ -3,7 +3,7 @@
 Every release is listed here, the newest first. Versions follow [Semantic Versioning](https://semver.org).
 The release workflow takes the notes of a version from this file.
 
-## [0.1.0] - unreleased
+## [0.1.0] - 2026-12-22
 
 The first release.
 
