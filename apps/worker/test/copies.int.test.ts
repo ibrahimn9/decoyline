@@ -91,7 +91,12 @@ describe.each(testedMajors())('copies on PostgreSQL %i (LLD 5 §3)', (major) => 
     vi.waitFor(
       async () => {
         const copy = await find(id);
-        expect(copy).toMatchObject({ state, verifier: null, resetting: false });
+        // The whole row, so a failure says why the copy failed.
+        expect(copy, JSON.stringify(copy)).toMatchObject({
+          state,
+          verifier: null,
+          resetting: false,
+        });
         return copy;
       },
       { timeout, interval: 50 },
