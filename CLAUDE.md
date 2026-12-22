@@ -60,7 +60,7 @@ Design folders stay where they are. Don't create a `docs/` copy of them.
 
 ### Phase A: design (done)
 
-Ibrahim approved all documents on 2026-12-20, with the recommended answers to Q1–Q5 in `requirements/05`. The screens that were missing were written as blueprints just before M7. One thing is left for later: check that the name "Decoyline" is free (Q5), before publishing.
+Ibrahim approved all documents on 2026-12-20, with the recommended answers to Q1–Q5 in `requirements/05`. The screens that were missing were written as blueprints just before M7. The name was checked on 2026-12-22 (Q5): Ibrahim keeps "Decoyline".
 
 ### Phase B: build (we are here)
 
