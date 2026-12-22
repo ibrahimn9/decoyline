@@ -15,7 +15,7 @@ function files(dir: URL, prefix = ''): string[] {
 }
 
 // system-design/ isn't published, so in the public repository the copy is the only one.
-describe.runIf(existsSync(design))('interface assets (CLAUDE.md §7)', () => {
+describe.runIf(existsSync(design))('interface assets', () => {
   it('are exactly the tokens, fonts, logos and licences of the design', () => {
     const wanted = files(design).filter((path) => SHIPPED.some((start) => path.startsWith(start)));
     expect(files(copy).sort()).toEqual(wanted.sort());

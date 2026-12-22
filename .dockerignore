@@ -8,7 +8,6 @@
 **/.env.*
 !**/.env.example
 .git
-.claude
 planning
 requirements
 system-design

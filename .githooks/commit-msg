@@ -1,7 +1,7 @@
 #!/bin/sh
-# Decoyline commit-msg hook (see CLAUDE.md §5).
+# Decoyline commit-msg hook.
 # 1. Ibrahim Hamdani is the only allowed author and committer.
-# 2. No co-author trailers and no AI attribution in messages.
+# 2. No co-author trailers and no "generated with" lines in messages.
 # The allowed email lives in the local git config, not in the repository (it is published):
 #   git config decoyline.allowedEmail <email>
 
@@ -20,8 +20,8 @@ if grep -qiE '^[[:space:]]*co-authored-by:' "$msg_file"; then
   exit 1
 fi
 
-if grep -qiE 'generated (with|by) .*claude|claude code|noreply@anthropic\.com' "$msg_file"; then
-  echo "commit-msg: AI attribution is not allowed in commit messages." >&2
+if grep -qiE '^[^a-z]*generated (with|by) ' "$msg_file"; then
+  echo "commit-msg: \"generated with\" lines are not allowed in commit messages." >&2
   exit 1
 fi
 

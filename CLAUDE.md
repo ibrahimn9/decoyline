@@ -215,8 +215,9 @@ Each item needs Ibrahim's go-ahead before anything becomes public.
 2. **Demo.** One command starts its own separate stack with an invented company's data. One command takes screenshots of every screen, in light and dark. One command removes it all. No VPS deployment unless Ibrahim asks.
 3. **README**, written like a well-known open-source project: what it is, why it exists, screenshots, a quick start, how it works, measured results, limits, development, licence. Run the quick start from a clean clone before calling it done.
 4. **Open-source basics:** `LICENSE`, `CONTRIBUTING.md`, `SECURITY.md` with a private way to report a leak, versioned releases with a changelog, and a ready-made container image.
-5. **Publish a filtered copy.** Adapt `../meterline/scripts/publish-public.sh`. It must leave out `planning/`, `requirements/`, `system-design/` and `.claude/`, replace Ibrahim's private email with their GitHub noreply address, and stop if either check fails. Never use a plain `git push`: it would expose the private history.
-   - This file is published, so it must never contain an email, password, server address or private detail.
+5. **Publish a filtered copy.** Adapt `../meterline/scripts/publish-public.sh`. It must leave out `planning/`, `requirements/`, `system-design/`, `.claude/` and this file, replace Ibrahim's private email with their GitHub noreply address, remove any mention of this file or of AI tools from commit messages, and stop if any check fails. Never use a plain `git push`: it would expose the private history.
+   - No AI indicator anywhere in the public copy: no co-author, no "generated with" line, no reference to this file in code, comments, docs or messages.
+   - This file still never contains an email, password, server address or private detail.
    - Interface assets the product needs are copied into the app, because `system-design/` is not published.
    - Secret-scan exceptions use `file:rule:line`, never commit ids: publishing changes the ids.
 6. **GitHub page:** description, website link, topics and licence. Confirm public CI is green after publishing.

@@ -40,8 +40,7 @@ pnpm secrets:scan
 pnpm audit:deps
 ```
 
-`pnpm ci:local` runs all of them. [CLAUDE.md](CLAUDE.md) lists every command, and the rules the
-project is built by.
+`pnpm ci:local` runs all of them. `package.json` lists every other command.
 
 ## Layout
 

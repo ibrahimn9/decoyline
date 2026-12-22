@@ -14,7 +14,7 @@ export interface LoggerOptions {
 
 /**
  * Structured logs. Errors go through describeError, because a PostgreSQL error can quote a row
- * (CLAUDE.md §6). Pass errors as `err` and never put a value from a source in a message.
+ * itself. Pass errors as `err` and never put a value from a source in a message.
  */
 export function createLogger({ service, level = 'info', destination }: LoggerOptions): Logger {
   const options: PinoOptions = {

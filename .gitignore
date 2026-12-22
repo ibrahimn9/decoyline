@@ -12,7 +12,7 @@ test-results/
 demo/data/
 reports/data/
 
-# Database dumps and archives: they can hold real data (CLAUDE.md §5)
+# Database dumps and archives: they can hold real data
 *.dump
 *.backup
 *.pgdump
@@ -32,8 +32,6 @@ reports/data/
 .vscode/*
 !.vscode/extensions.json
 
-# Local Claude Code settings (shared settings in .claude/settings.json are tracked)
-.claude/settings.local.json
 
 # What the browser tests start, with its logs
 apps/web/.stack/
