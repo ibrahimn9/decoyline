@@ -13,6 +13,16 @@ x-postgres: &postgres
 
 x-program: &program
   restart: unless-stopped
+  # /readyz on the metrics port: our database answers. `up --wait` waits for it.
+  healthcheck:
+    test:
+      - CMD
+      - node
+      - -e
+      - "fetch('http://127.0.0.1:9464/readyz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+    interval: 3s
+    timeout: 3s
+    retries: 40
   read_only: true
   tmpfs: ['/tmp']
   security_opt: ['no-new-privileges:true']
@@ -21,10 +31,15 @@ x-program: &program
 
 # The images are built from this repository unless DECOYLINE_API_IMAGE and DECOYLINE_WORKER_IMAGE
 # name released ones, with DECOYLINE_PULL=always. Building never asks a registry for our images.
+# One service builds each image; the others use it, since two builds of one name collide.
 x-api-image: &api-image
   image: ${DECOYLINE_API_IMAGE:-decoyline-api:local}
   pull_policy: ${DECOYLINE_PULL:-build}
   build: { context: ../.., target: api }
+
+x-api-image-used: &api-image-used
+  image: ${DECOYLINE_API_IMAGE:-decoyline-api:local}
+  pull_policy: ${DECOYLINE_PULL:-never}
 
 x-worker-image: &worker-image
   image: ${DECOYLINE_WORKER_IMAGE:-decoyline-worker:local}
@@ -59,8 +74,9 @@ services:
   # Brings our database up to date, once, under a lock, and then stops. Runs again at each start,
   # so an upgrade is: pull, start.
   migrate:
-    <<: [*program, *api-image]
+    <<: [*program, *api-image-used]
     restart: 'no'
+    healthcheck: { disable: true }
     command: ['node', 'packages/db/src/cli/migrate.ts']
     environment:
       <<: *common
@@ -76,6 +92,7 @@ services:
   keys:
     <<: [*program, *worker-image]
     restart: 'no'
+    healthcheck: { disable: true }
     profiles: [setup]
     command: ['node', 'packages/runtime/src/cli/create-keys.ts', '/keys/seal.key']
     volumes: ['keys:/keys']

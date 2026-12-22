@@ -13,7 +13,9 @@
     "e2e",
     "speed",
     "vite.config.ts",
+    "demo",
     "playwright.config.ts",
-    "speed.config.ts"
+    "speed.config.ts",
+    "demo.config.ts"
   ]
 }

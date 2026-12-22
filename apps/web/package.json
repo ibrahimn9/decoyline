@@ -6,6 +6,7 @@
   "description": "The interface, served as static files.",
   "scripts": {
     "build": "vite build",
+    "demo": "playwright test -c demo.config.ts",
     "dev": "vite",
     "e2e": "playwright test",
     "speed": "playwright test -c speed.config.ts",

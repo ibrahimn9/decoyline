@@ -1,0 +1,7 @@
+# Laid over infra/install/compose.yaml for the demo. The demo's source holds only the shop: the
+# other sample scripts are test cases for every type and object, not a company.
+services:
+  sample:
+    volumes: !override
+      - ../../packages/testing/sample-source/10-shop.sql:/docker-entrypoint-initdb.d/10-shop.sql:ro
+      - ../../packages/testing/sample-source/90-reader.sh:/docker-entrypoint-initdb.d/90-reader.sh:ro

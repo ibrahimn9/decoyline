@@ -38,3 +38,4 @@ reports/data/
 # What the browser tests start, with its logs
 apps/web/.stack/
 apps/web/speed/.stack/
+demo/.state/
