@@ -181,6 +181,9 @@ async function refusedBy(
     if (/^[0-9A-Z]{5}$/.test(code) && !/^(08|57|58|XX)/.test(code)) return null;
     throw error;
   } finally {
-    await client.query('ROLLBACK TO SAVEPOINT fakes').catch(() => undefined);
+    // Going back keeps the savepoint. Left open, they pile up, and a snapshot can't be shared.
+    await client
+      .query('ROLLBACK TO SAVEPOINT fakes; RELEASE SAVEPOINT fakes')
+      .catch(() => undefined);
   }
 }

@@ -58,7 +58,10 @@ export async function sampleColumn(
     if (problem === null) throw error;
     return { values: [], problem };
   } finally {
-    await client.query('ROLLBACK TO SAVEPOINT sample').catch(() => undefined);
+    // Going back keeps the savepoint. Left open, they pile up, and a snapshot can't be shared.
+    await client
+      .query('ROLLBACK TO SAVEPOINT sample; RELEASE SAVEPOINT sample')
+      .catch(() => undefined);
   }
 }
 
