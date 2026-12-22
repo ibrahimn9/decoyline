@@ -40,6 +40,7 @@
     "demo:up": "sh demo/demo.sh up",
     "demo:down": "sh demo/demo.sh down",
     "demo:screenshots": "pnpm --filter @decoyline/web demo",
+    "case-study:shots": "pnpm --filter @decoyline/web case-study",
     "publish:check": "sh scripts/publish-public.sh --dry-run"
   },
   "devDependencies": {

@@ -40,3 +40,5 @@ apps/web/.stack/
 apps/web/speed/.stack/
 demo/.state/
 case-study/site/
+case-study/shots/
+case-study/portfolio/
