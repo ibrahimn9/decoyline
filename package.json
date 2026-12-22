@@ -1,6 +1,7 @@
 {
   "name": "decoyline",
   "private": true,
+  "version": "0.1.0",
   "license": "MIT",
   "type": "module",
   "description": "Safe, realistic copies of your production PostgreSQL database for developers.",

@@ -1,0 +1,61 @@
+# A tag v<version> publishes the api and worker images to the GitHub container registry, and a
+# GitHub release with that version's notes from CHANGELOG.md. Tag only a commit whose CI passed.
+name: release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.ref_name }}
+      OWNER: ${{ github.repository_owner }}
+      REPOSITORY: ${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The tag, package.json and CHANGELOG.md name the same version
+        run: |
+          version="${TAG#v}"
+          test "$(node -p 'require("./package.json").version')" = "$version"
+          # The heading carries the release date, not "unreleased".
+          grep -Eq "^## \[$version\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md
+          awk -v v="## [$version]" 'index($0, v) == 1 { found = 1; next } /^## / { found = 0 } found' \
+            CHANGELOG.md > notes.md
+          test -s notes.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the images
+        run: |
+          owner="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "IMAGES=ghcr.io/$owner/decoyline" >> "$GITHUB_ENV"
+          for target in api worker; do
+            docker build --target "$target" \
+              --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
+              --label "org.opencontainers.image.version=$VERSION" \
+              --label org.opencontainers.image.licenses=MIT \
+              --tag "ghcr.io/$owner/decoyline-$target:$VERSION" .
+          done
+
+      - name: Push the images
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for target in api worker; do docker push "$IMAGES-$target:$VERSION"; done
+          docker logout ghcr.io
+
+      - name: Publish the release
+        run: gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
