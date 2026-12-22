@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { fingerprinter, FingerprintSet } from './hash.ts';
+import { fingerprinter, FingerprintSet, wordsFingerprinter } from './hash.ts';
 import type { Fingerprint } from './hash.ts';
 import { compact, digitRuns, pairsToKeep, phoneForms, runsOf, wordsOf } from './texts.ts';
 import { isReserved } from '../mask/index.ts';
@@ -40,6 +40,7 @@ export class Fingerprints {
   readonly #names = new FingerprintSet();
   readonly #others = new FingerprintSet();
   readonly #print: (text: string) => Fingerprint;
+  readonly #printWords: (words: readonly string[], from: number, to: number) => Fingerprint;
   readonly #most: number;
   #searched = 0;
   #short = 0;
@@ -47,7 +48,9 @@ export class Fingerprints {
 
   constructor(most = MOST_FINGERPRINTS, seeds?: readonly [number, number]) {
     const random = randomBytes(8);
-    this.#print = fingerprinter(seeds ?? [random.readUInt32BE(0), random.readUInt32BE(4)]);
+    const secret = seeds ?? [random.readUInt32BE(0), random.readUInt32BE(4)];
+    this.#print = fingerprinter(secret);
+    this.#printWords = wordsFingerprinter(secret);
     this.#most = most;
   }
 
@@ -126,13 +129,21 @@ export class Fingerprints {
     }
   }
 
+  /**
+   * Only the whole value, for a type that can't hold a sentence, such as `uuid`. Its digits would
+   * meet some phone number's digits by chance, once there are millions of both.
+   */
+  findWhole(text: string): Hit {
+    const form = text.trim().toLowerCase();
+    if (form.length < FEWEST_CHARACTERS || this.#others.size === 0)
+      return { name: false, other: false };
+    return { name: false, other: this.#others.has(this.#print(form)) };
+  }
+
   /** Looks for originals anywhere in this text: the whole value, its words, pairs and runs. */
   find(text: string): Hit {
     const hit: Hit = { name: false, other: false };
     if (text.length < FEWEST_CHARACTERS) return hit;
-    const name = (form: string) => {
-      hit.name ||= this.#names.has(this.#print(form));
-    };
     const other = (form: string) => {
       hit.other ||= this.#others.has(this.#print(form));
     };
@@ -147,7 +158,9 @@ export class Fingerprints {
         // An id in a link, an address in `<…>`, a field in `a=b;c=d`.
         if (INSIDE.test(bare)) for (const inner of bare.split(BETWEEN)) other(inner);
       }
-      for (const run of runsOf(words, RUN)) other(run);
+      for (let i = 0; i + RUN <= words.length; i += 1) {
+        hit.other ||= this.#others.has(this.#printWords(words, i, i + RUN));
+      }
       for (const digits of digitRuns(text)) other(`#${digits}`);
       for (const [found] of text.matchAll(IBAN)) {
         const account = compact(found);
@@ -157,8 +170,14 @@ export class Fingerprints {
       }
     }
     if (this.#names.size > 0 && words.length > 1) {
-      for (const size of [2, 3, 4, 5]) for (const run of runsOf(words, size)) name(run);
-      if (words.length > 5 && words.length <= MOST_WORDS) name(words.join(' '));
+      for (let size = 2; size <= 5; size += 1) {
+        for (let i = 0; i + size <= words.length; i += 1) {
+          hit.name ||= this.#names.has(this.#printWords(words, i, i + size));
+        }
+      }
+      if (words.length > 5 && words.length <= MOST_WORDS) {
+        hit.name ||= this.#names.has(this.#printWords(words, 0, words.length));
+      }
     }
     return hit;
   }

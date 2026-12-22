@@ -54,7 +54,8 @@ class Part {
     const mask = slots.length / 2 - 1;
     for (let place = low & mask; ; place = (place + 1) & mask) {
       const at = 2 * place;
-      const [a, b] = [slots[at], slots[at + 1]];
+      const a = slots[at];
+      const b = slots[at + 1];
       if ((a === high && b === low) || (a === 0 && b === 0)) return at;
     }
   }
@@ -78,23 +79,52 @@ class Part {
  * The answer is one object that is used again, because this runs many millions of times.
  */
 export function fingerprinter(seeds: readonly [number, number]): (text: string) => Fingerprint {
+  const words = wordsFingerprinter(seeds);
+  const one = [''];
+  return (text) => {
+    one[0] = text;
+    return words(one, 0, 1);
+  };
+}
+
+/**
+ * The fingerprint of `words.slice(from, to).join(' ')`, without making that text: the same one
+ * `fingerprinter` gives it.
+ */
+export function wordsFingerprinter(
+  seeds: readonly [number, number],
+): (words: readonly string[], from: number, to: number) => Fingerprint {
   const answer: Fingerprint = { high: 0, low: 0 };
   const [first, second] = seeds;
-  return (text) => {
+  return (words, from, to) => {
     let a = 0xdeadbeef ^ first;
     let b = 0x41c6ce57 ^ second;
-    for (let i = 0; i < text.length; i += 1) {
-      const unit = text.charCodeAt(i);
-      a = Math.imul(a ^ unit, 2654435761);
-      b = Math.imul(b ^ unit, 1597334677);
-      a = (a << 13) | (a >>> 19);
-      b = (b << 17) | (b >>> 15);
+    let length = 0;
+    for (let w = from; w < to; w += 1) {
+      const word = words[w] ?? '';
+      if (w > from) {
+        a = Math.imul(a ^ SPACE, 2654435761);
+        b = Math.imul(b ^ SPACE, 1597334677);
+        a = (a << 13) | (a >>> 19);
+        b = (b << 17) | (b >>> 15);
+        length += 1;
+      }
+      for (let i = 0; i < word.length; i += 1) {
+        const unit = word.charCodeAt(i);
+        a = Math.imul(a ^ unit, 2654435761);
+        b = Math.imul(b ^ unit, 1597334677);
+        a = (a << 13) | (a >>> 19);
+        b = (b << 17) | (b >>> 15);
+      }
+      length += word.length;
     }
-    a = Math.imul(a ^ (a >>> 16) ^ text.length, 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
-    b = Math.imul(b ^ (b >>> 16) ^ text.length, 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+    a = Math.imul(a ^ (a >>> 16) ^ length, 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+    b = Math.imul(b ^ (b >>> 16) ^ length, 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
     answer.high = a >>> 0;
     // (0, 0) marks a free place.
     answer.low = b >>> 0 || 1;
     return answer;
   };
 }
+
+const SPACE = 32;

@@ -114,6 +114,9 @@ const SILENT: ReadonlySet<Family> = new Set([
   'time',
 ]);
 
+/** Types whose values are compared whole: no word or number of a person can be inside them. */
+const WHOLE_ONLY: ReadonlySet<Family> = new Set(['uuid', 'network']);
+
 const BATCH = { first: 32, most: 4_096, characters: 4_000_000 };
 /** Different values of one column that are looked up once only. */
 const REMEMBERED = 10_000;
@@ -253,6 +256,7 @@ export class MasterSearch {
   }
 
   #find(text: string, family: Family): Hit {
+    if (WHOLE_ONLY.has(family)) return this.#originals.findWhole(text);
     if (family !== 'binary' || !text.startsWith('\\x')) return this.#originals.find(text);
     return this.#originals.find(Buffer.from(text.slice(2), 'hex').toString('utf8'));
   }

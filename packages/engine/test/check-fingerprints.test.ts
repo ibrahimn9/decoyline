@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { Fingerprints, TooManyOriginalsError } from '../src/check/fingerprints.ts';
-import { fingerprinter, FingerprintSet } from '../src/check/hash.ts';
+import { fingerprinter, FingerprintSet, wordsFingerprinter } from '../src/check/hash.ts';
 import { digitRuns, phoneForms, wordsOf } from '../src/check/texts.ts';
 import type { MaskKind } from '../src/mask/index.ts';
 
@@ -25,6 +25,19 @@ describe('the set of fingerprints', () => {
       if (!set.has(print(`customer ${i}`)) || set.has(print(`client ${i}`))) wrong += 1;
     }
     expect(wrong).toBe(0);
+  });
+
+  it('prints a run of words like the same words joined by spaces', async () => {
+    const print = fingerprinter(SEEDS);
+    const printWords = wordsFingerprinter(SEEDS);
+    await fc.assert(
+      fc.property(fc.array(fc.string(), { maxLength: 8 }), fc.nat(8), fc.nat(8), (words, a, b) => {
+        const from = Math.min(a, b, words.length);
+        const to = Math.min(Math.max(a, b), words.length);
+        const joined = { ...print(words.slice(from, to).join(' ')) };
+        expect({ ...printWords(words, from, to) }).toEqual(joined);
+      }),
+    );
   });
 
   it('gives other fingerprints with another secret number, in both halves', () => {
@@ -77,6 +90,16 @@ describe('what the leak check recognises (LLD 5 §2)', () => {
     const prints = knowing([kind, original]);
     expect(prints.find(text)).toEqual({ name: false, other: false });
     expect(prints.collected.common).toBe(original.includes('de la') ? 0 : 1);
+  });
+
+  it('compares a value whose type holds no sentence only as a whole', () => {
+    const uuid = '0c5e8a1f-3a3f-4a3c-8b1e-0a7c2e4d9f10';
+    const prints = knowing(['phone', '+33 0 12 34 56 78'], ['identifier', uuid]);
+    // The digits of this fake meet the phone number's by chance.
+    const fake = '3301234-5678-4f3c-8b1e-0a7c2e4d9f10';
+    expect(prints.find(fake).other).toBe(true);
+    expect(prints.findWhole(fake).other).toBe(false);
+    expect(prints.findWhole(` ${uuid.toUpperCase()}`).other).toBe(true);
   });
 
   it('counts what is too short, and refuses more than it can remember', () => {
