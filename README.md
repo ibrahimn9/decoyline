@@ -190,8 +190,18 @@ team:
 
   Losing our database loses rules and history, never production data. Losing the key means
   typing source passwords again, and fakes change.
-- **Upgrades.** `git pull`, then `docker compose up -d --wait`, which builds the new images.
-  Migrations run once, under a lock, and keep every decision.
+- **Released images.** To pull the images of a release instead of building them, set these three
+  in your shell before `./setup.sh`, then add them to `.env`:
+
+  ```sh
+  export DECOYLINE_API_IMAGE=ghcr.io/ibrahimn9/decoyline-api:0.1.0
+  export DECOYLINE_WORKER_IMAGE=ghcr.io/ibrahimn9/decoyline-worker:0.1.0
+  export DECOYLINE_PULL=always
+  ```
+
+- **Upgrades.** `git pull`, then `docker compose up -d --wait`, which builds the new images. With
+  released images, change their version in `.env` instead. Migrations run once, under a lock, and
+  keep every decision.
 - **Monitoring.** The api and the worker serve `/healthz`, `/readyz` and Prometheus metrics on
   port 9464, without data values in labels. Suggested alerts are in `infra/prometheus`.
 
