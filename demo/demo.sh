@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")/.."
 state=demo/.state
 compose() {
-  docker compose -p decoyline-demo -f infra/install/compose.yaml -f demo/compose.yaml \
+  docker compose -p decoyline-demo -f infra/install/compose.yaml \
     --env-file "$state/.env" \
     --profile sample "$@"
 }
@@ -37,9 +37,6 @@ case "${1:-}" in
     key=$(compose --profile setup run --rm --quiet-pull keys | grep '^SEAL_PUBLIC_KEY=')
     echo "$key" >> "$state/.env"
     compose up -d --wait --quiet-pull
-    # A database in use has statistics; a new one has none, and every row count would say 0. Done
-    # by the invented source's own admin, like its setup scripts; Decoyline itself only reads.
-    compose exec -T sample psql -q -U postgres -d shop -c ANALYZE
     # The api prints the first admin's link once it has started.
     token=''
     for _ in $(seq 60); do
