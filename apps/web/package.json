@@ -8,6 +8,7 @@
     "build": "vite build",
     "dev": "vite",
     "e2e": "playwright test",
+    "speed": "playwright test -c speed.config.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

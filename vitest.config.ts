@@ -2,6 +2,12 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
+    // NFR-QLT-01 asks this of the logic that decides what is copied and how: `pnpm coverage`.
+    coverage: {
+      provider: 'v8',
+      include: ['packages/engine/src/{slice,mask,detect}/**/*.ts'],
+      reporter: ['text-summary', 'json-summary'],
+    },
     projects: [
       {
         test: {
