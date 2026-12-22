@@ -278,7 +278,7 @@ ${answerRows.join('\n')}
 
 - One person, one database, nothing else running on the api. Many people at once weren't measured.
 - The browser and the servers share one laptop, so the times include that.
-- The Columns screen needs every column before it can group them. An answer holds at most 200 (the api contract), so it asks ${Math.ceil(columns.length / 200)} times, one after another, each after the one before came back.
+- The Columns screen needs every column before it can group them. An answer holds at most 1,000 of them (ADR-028), so it asks ${Math.ceil(columns.length / 1000)} times, one after another, and then draws all ${columns.length}.
 - Each answer is checked against its contract before it leaves the api, so that no field outside it can escape. That takes part of each answer's time, on purpose.
 `,
   );

@@ -72,14 +72,18 @@ export async function send(method: Method, path: string, body?: unknown): Promis
 }
 
 /** Every item of a list, to the last page. */
-export async function callAll<S extends z.ZodType>(path: string, item: S): Promise<z.output<S>[]> {
+export async function callAll<S extends z.ZodType>(
+  path: string,
+  item: S,
+  limit = 200,
+): Promise<z.output<S>[]> {
   const page = pageSchema(item);
   const items: z.output<S>[] = [];
   for (let after: string | null = ''; after !== null;) {
     const from = after === '' ? '' : `&after=${after}`;
     const answer: { items: z.output<S>[]; next: string | null } = await call(
       'GET',
-      `${path}?limit=200${from}`,
+      `${path}?limit=${String(limit)}${from}`,
       page,
     );
     items.push(...answer.items);

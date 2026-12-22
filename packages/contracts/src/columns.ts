@@ -60,6 +60,8 @@ export const columnSchema = z.strictObject({
 export type Column = z.infer<typeof columnSchema>;
 
 export const columnsQuerySchema = pageQuerySchema.extend({
+  /** More than other lists: the Columns screen needs all of them at once (ADR-028). */
+  limit: z.coerce.number().int().min(1).max(1000).default(50),
   state: columnStateSchema.optional(),
   table: idSchema.optional(),
   /** The kind of data suggested: email, name… */

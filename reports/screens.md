@@ -8,12 +8,12 @@ From typing the address to the screen's own heading, with nothing left to load: 
 
 | Screen | Median (ms) | 95th percentile (ms) |
 |---|---|---|
-| Copies | 100 | 132 |
-| Columns | 352 | 430 |
-| Slice | 102 | 132 |
-| Proof | 99 | 108 |
-| History | 77 | 96 |
-| Database | 102 | 154 |
+| Copies | 98 | 119 |
+| Columns | 211 | 227 |
+| Slice | 99 | 118 |
+| Proof | 84 | 100 |
+| History | 77 | 92 |
+| Database | 103 | 133 |
 
 ## What each screen asked for
 
@@ -21,12 +21,12 @@ In its last opening: the answers of the api, and when the first was asked and th
 
 | Screen | Answers | Each, from start to end |
 |---|---|---|
-| Copies | 4 | `/v1/session` 42–66<br>`/v1/sources/:id/refreshes?limit=50` 76–81<br>`/v1/sources/:id/copies?limit=200` 76–86<br>`/v1/sources/:id` 76–106 |
-| Columns | 14 | `/v1/session` 53–57<br>`/v1/sources/:id/columns?limit=200` 69–99<br>`/v1/sources/:id/tables?limit=200` 69–108<br>`/v1/sources/:id` 69–108<br>`/v1/sources/:id/columns?limit=200&after=:id` ×10 105–293 |
-| Slice | 6 | `/v1/session` 42–51<br>`/v1/sources/:id/slice` 58–80<br>`/v1/sources/:id/links?limit=200` 59–80<br>`/v1/sources/:id/plans?limit=10` 59–80<br>`/v1/sources/:id/tables?limit=200` 59–87<br>`/v1/sources/:id` 58–97 |
-| Proof | 6 | `/v1/session` 28–32<br>`/v1/sources/:id/refreshes?limit=50` 58–65<br>`/v1/refreshes/:id` 72–80<br>`/v1/sources/:id` 58–88<br>`/v1/refreshes/:id/check` 84–93<br>`/v1/sources/:id/copies?limit=200` 84–93 |
-| History | 2 | `/v1/session` 30–34<br>`/v1/sources/:id/history?limit=50` 40–47 |
-| Database | 5 | `/v1/session` 33–61<br>`/v1/sources/:id` 67–88<br>`/v1/settings` 96–98<br>`/v1/sources/:id/tokens` 96–105<br>`/v1/sources/:id/problems` 95–105 |
+| Copies | 4 | `/v1/session` 49–68<br>`/v1/sources/:id/refreshes?limit=50` 75–79<br>`/v1/sources/:id/copies?limit=200` 76–81<br>`/v1/sources/:id` 75–97 |
+| Columns | 6 | `/v1/session` 39–53<br>`/v1/sources/:id/columns?limit=1000` 61–98<br>`/v1/sources/:id/tables?limit=200` 60–109<br>`/v1/sources/:id` 60–109<br>`/v1/sources/:id/columns?limit=1000&after=:id` ×2 109–168 |
+| Slice | 5 | `/v1/session` 35–54<br>`/v1/sources/:id/slice` 66–78<br>`/v1/sources/:id/plans?limit=10` 66–78<br>`/v1/sources/:id/links?limit=200` 66–78<br>`/v1/sources/:id/tables?limit=200` 66–88 |
+| Proof | 6 | `/v1/session` 32–36<br>`/v1/sources/:id/refreshes?limit=50` 54–58<br>`/v1/refreshes/:id` 63–69<br>`/v1/sources/:id/copies?limit=200` 73–78<br>`/v1/refreshes/:id/check` 73–78<br>`/v1/sources/:id` 54–81 |
+| History | 2 | `/v1/session` 31–35<br>`/v1/sources/:id/history?limit=50` 49–56 |
+| Database | 5 | `/v1/session` 42–67<br>`/v1/sources/:id` 75–98<br>`/v1/settings` 107–110<br>`/v1/sources/:id/tokens` 107–112<br>`/v1/sources/:id/problems` 107–112 |
 
 ## Answers of the API
 
@@ -34,29 +34,29 @@ In its last opening: the answers of the api, and when the first was asked and th
 
 | Answer | Median (ms) | 95th percentile (ms) |
 |---|---|---|
-| session | 4 | 7 |
-| sources | 22 | 24 |
-| the source | 21 | 23 |
+| session | 5 | 7 |
+| sources | 24 | 26 |
+| the source | 22 | 24 |
 | tables | 10 | 12 |
-| columns, 200 at a time | 18 | 22 |
-| waiting columns | 15 | 21 |
+| columns, 200 at a time | 17 | 21 |
+| waiting columns | 15 | 19 |
 | definitions | 4 | 5 |
 | problems | 6 | 7 |
-| slice | 5 | 6 |
-| links | 7 | 9 |
-| plans | 7 | 8 |
+| slice | 3 | 5 |
+| links | 6 | 9 |
+| plans | 6 | 8 |
 | a plan | 6 | 8 |
 | refreshes | 4 | 6 |
-| a refresh | 6 | 7 |
-| its leak check | 4 | 5 |
-| copies | 5 | 6 |
-| a copy | 5 | 13 |
-| history | 9 | 10 |
-| people | 4 | 5 |
+| a refresh | 5 | 7 |
+| its leak check | 3 | 4 |
+| copies | 4 | 5 |
+| a copy | 4 | 4 |
+| history | 8 | 10 |
+| people | 3 | 5 |
 
 ## How far to trust this
 
 - One person, one database, nothing else running on the api. Many people at once weren't measured.
 - The browser and the servers share one laptop, so the times include that.
-- The Columns screen needs every column before it can group them. An answer holds at most 200 (the api contract), so it asks 11 times, one after another, each after the one before came back.
+- The Columns screen needs every column before it can group them. An answer holds at most 1,000 of them (ADR-028), so it asks 3 times, one after another, and then draws all 2099.
 - Each answer is checked against its contract before it leaves the api, so that no field outside it can escape. That takes part of each answer's time, on purpose.

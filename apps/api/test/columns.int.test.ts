@@ -110,6 +110,12 @@ describe('columns, objects, slice, links and plans (LLD 6 §2)', () => {
     });
   });
 
+  it('gives up to 1,000 columns at a time, and other lists up to 200 (ADR-028)', async () => {
+    expect((await send(`/v1/sources/${sourceId}/columns?limit=1000`)).status).toBe(200);
+    expect((await send(`/v1/sources/${sourceId}/columns?limit=1001`)).status).toBe(400);
+    expect((await send(`/v1/sources/${sourceId}/tables?limit=1000`)).status).toBe(400);
+  });
+
   it('lists columns with their suggestion, and filters them', async () => {
     const all = await send(`/v1/sources/${sourceId}/columns`);
     expect(all.status).toBe(200);

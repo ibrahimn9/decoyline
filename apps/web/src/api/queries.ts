@@ -168,7 +168,8 @@ export const useTables = (id: string) =>
 export const useColumns = (id: string) =>
   useQuery({
     queryKey: about(id, 'columns'),
-    queryFn: () => callAll(v1(id, '/columns'), columnSchema),
+    // The api gives more columns at a time than other items (ADR-028).
+    queryFn: () => callAll(v1(id, '/columns'), columnSchema, 1000),
   });
 
 export const useColumnHistory = (sourceId: string, id: string) =>

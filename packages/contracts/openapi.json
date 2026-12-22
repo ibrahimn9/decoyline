@@ -899,7 +899,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 200 }
+            "schema": { "default": 50, "type": "integer", "minimum": 1, "maximum": 1000 }
           },
           {
             "name": "after",
