@@ -39,22 +39,21 @@ jobs:
           test -s notes.md
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Build the images
+      - name: Build and push the images
+        # BuildKit pushes what it built itself: a push from the runner's image store failed on
+        # ghcr.io with "unknown blob". Provenance would show on ghcr.io as a platform unknown/unknown.
         run: |
           owner="$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')"
-          echo "IMAGES=ghcr.io/$owner/decoyline" >> "$GITHUB_ENV"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --name release --driver docker-container --use
           for target in api worker; do
-            docker build --target "$target" \
+            docker buildx build --target "$target" --push --provenance=false \
               --label "org.opencontainers.image.source=https://github.com/$REPOSITORY" \
               --label "org.opencontainers.image.version=$VERSION" \
               --label org.opencontainers.image.licenses=MIT \
               --tag "ghcr.io/$owner/decoyline-$target:$VERSION" .
           done
-
-      - name: Push the images
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for target in api worker; do docker push "$IMAGES-$target:$VERSION"; done
+          docker buildx rm release
           docker logout ghcr.io
 
       - name: Publish the release
