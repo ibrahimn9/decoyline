@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Decoyline case study</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Decoyline gives developers safe, realistic copies of a production PostgreSQL database: it slices, masks and searches the copy for original values before anyone can connect."
+    />
+    <link rel="icon" href="logo/decoyline-icon.svg" />
+    <link rel="stylesheet" href="tokens.css" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="hero">
+      <nav aria-label="Site">
+        <a href="https://ibrahimhamdani.dev/">© Code by Ibrahim</a>
+        <span>
+          <a href="https://ibrahimhamdani.dev/work">Work</a>
+          <a href="https://github.com/ibrahimn9/decoyline" target="_blank" rel="noopener">Code</a>
+          <a href="https://ibrahimhamdani.dev/contact">Contact</a>
+        </span>
+      </nav>
+      <div class="title">
+        <img src="logo/decoyline-duck-inverse.svg" alt="" width="120" height="72" />
+        <h1>Decoyline</h1>
+      </div>
+      <p class="lead">
+        Safe, realistic copies of a production PostgreSQL database, for every developer. It finds
+        the personal data, takes a slice with every row that belongs together, replaces what is
+        personal with consistent fakes, and searches the result for the originals before anyone can
+        connect.
+      </p>
+      <dl class="facts">
+        <div>
+          <dt>Role</dt>
+          <dd>Design and build, alone</dd>
+        </div>
+        <div>
+          <dt>Stack</dt>
+          <dd>TypeScript, Node.js, PostgreSQL 15 to 19, React</dd>
+        </div>
+        <div>
+          <dt>Licence</dt>
+          <dd>MIT, self-hosted</dd>
+        </div>
+      </dl>
+    </header>
+
+    <main>
+      <section>
+        <h2>The problem</h2>
+        <p>
+          Teams test with production data because invented data misses the bugs real data has: the
+          customer with two hundred addresses, the order that points at a deleted product, the name
+          with an apostrophe. Copying production to laptops leaks it. Masking scripts drift as the
+          schema changes, and nobody notices the new column that holds phone numbers.
+        </p>
+        <p>
+          Command-line tools already mask and slice well. What a team lacks is the platform around
+          them: someone reviews every new column, a copy is checked before anyone touches it, and a
+          developer gets one in a click without asking for production access.
+        </p>
+      </section>
+
+      <figure class="shot wide">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="screens/copies-dark.webp" />
+          <img
+            src="screens/copies-light.webp"
+            alt="The Copies screen: four copies of an invented shop, drawn as ducks on a waterline, each with its owner, rows and a passed leak check."
+            width="1280"
+            height="840"
+            loading="lazy"
+          />
+        </picture>
+        <figcaption>
+          Copies float on a waterline: they ride high when fresh, sink as they age, and go under
+          when they expire. Every one starts from a refresh that passed the leak check.
+        </figcaption>
+      </figure>
+
+      <section>
+        <h2>How it works</h2>
+        <ol class="steps">
+          <li>
+            <strong>Read.</strong> The worker connects with an account that can only read, and
+            refuses one that can write. Every read of a refresh shares one exported snapshot, in
+            read-only transactions with a query time limit.
+          </li>
+          <li>
+            <strong>Decide.</strong> Names, types and sampled values suggest what each column holds.
+            A person marks it Masked, Kept or Left out. Until then it is left out of every copy.
+          </li>
+          <li>
+            <strong>Slice.</strong> From a root table and a share, the worker follows foreign keys
+            and hand-added links through cycles, composite keys and partitions.
+          </li>
+          <li>
+            <strong>Mask.</strong> Rows stream through the worker's memory and are masked there,
+            then loaded into a master database. No original touches a disk outside production.
+          </li>
+          <li>
+            <strong>Check.</strong> PostgreSQL validates every foreign key. The worker searches the
+            whole master for fingerprints of the originals.
+          </li>
+          <li>
+            <strong>Copy.</strong> A copy is a clone of the checked master, with its own account, an
+            owner and an expiry.
+          </li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>The hard parts</h2>
+
+        <h3>Unknown means left out</h3>
+        <p>
+          The safest masking rule is useless if a new column slips past it. So nothing is copied by
+          default: a column enters a copy only when a person marked it Kept or a rule masks it. New
+          tables, new columns, changed types and types Decoyline doesn't know stay out until
+          reviewed, and the review screen groups similar columns so a person can decide twenty at
+          once.
+        </p>
+        <figure class="shot">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screens/columns-dark.webp" />
+            <img
+              src="screens/columns-light.webp"
+              alt="The Columns screen: three new columns need a decision; masked columns show the fake a copy will hold."
+              width="1280"
+              height="840"
+              loading="lazy"
+            />
+          </picture>
+          <figcaption>
+            Orange means "this needs you" and nothing else: here, three columns nobody has decided
+            about. Each state has a word and a texture, not only a colour.
+          </figcaption>
+        </figure>
+
+        <h3>A slice that doesn't explode</h3>
+        <p>
+          Following every foreign key from 2% of customers reaches the whole database: an order
+          points at a product, the product at every order. Decoyline separates rows that
+          <em>belong</em> to a chosen row, which bring their own rows along, from rows a kept row
+          merely <em>needs</em>, which don't. A nullable link inside a loop becomes soft: it keeps
+          its value if the target is in the slice anyway, and is emptied otherwise. In the design
+          prototype, following every link turned 200 rows into the whole table of 10,000; with the
+          rule they stayed 200, with no broken link.
+        </p>
+        <p>
+          At 20 GB the chosen keys alone are millions of values. They live in typed arrays: four
+          32-bit words per UUID, plain numbers for whole-number keys. Choosing 19.7 million rows
+          held 485 MB of keys. The queries run over several connections, and their answers are used
+          in the order they were asked, so the same snapshot and rules always give the same slice.
+        </p>
+
+        <h3>Fakes that keep the database working</h3>
+        <p>
+          A fake must be the same in every table and every refresh, or joins break. Fakes come from
+          a keyed function (HMAC-SHA-256), never from a plain hash. Keys are encrypted into other
+          keys of the same type with FF1, a NIST format-preserving cipher: no duplicates by
+          construction, no table of pairs to store, and remapped integers land in the upper half of
+          their range, so a developer's new rows start at 1 and never collide. If a value can't be
+          masked, the refresh fails. It never falls back to the original.
+        </p>
+        <figure class="shot">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screens/slice-dark.webp" />
+            <img
+              src="screens/slice-light.webp"
+              alt="The Slice screen: 10% of customers gives 502 rows in a copy, with notes on loops, a table without a primary key and a column that must not repeat."
+              width="1280"
+              height="840"
+              loading="lazy"
+            />
+          </picture>
+          <figcaption>
+            A plan counts the rows before anything is copied, and says in plain words what could
+            stop the refresh.
+          </figcaption>
+        </figure>
+
+        <h3>Proving a negative, honestly</h3>
+        <p>
+          Before release, the worker searches every text value of the master for the originals it
+          masked, words inside longer text included: an email pasted into a kept note is the typical
+          leak. It never holds the originals for this. It keeps 64-bit fingerprints, 8 bytes each,
+          and two texts share one by chance once in 2<sup>64</sup>. Short originals would match by
+          chance, so they are masked but not searched for, and the report counts them.
+        </p>
+        <p>
+          The result is worded with care: <strong>No original value found</strong>. Not "anonymous",
+          not "compliant". The screen says what the check can't see.
+        </p>
+        <figure class="shot">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screens/proof-dark.webp" />
+            <img
+              src="screens/proof-light.webp"
+              alt="The Proof screen: no original value found, with the counts of originals searched, matches, texts compared and links checked."
+              width="1280"
+              height="840"
+              loading="lazy"
+            />
+          </picture>
+          <figcaption>Every refresh has its report, and it can be downloaded as JSON.</figcaption>
+        </figure>
+
+        <h3>Production is never harmed, and nothing is half done</h3>
+        <p>
+          Nothing in the code writes to a source, tests included, and the measurement proves it: a
+          refresh at 20 GB wrote 0 rows and added 0 objects to the source, with 4 connections at
+          most. Source passwords are sealed with a public key; only the worker holds the private
+          one, so the API can store them but never read them. Every job can be stopped and run
+          again: the leak test kills the worker at 11 points of a refresh, and checks that no crash
+          leaves a database anyone can open or an original value anywhere.
+        </p>
+      </section>
+
+      <section>
+        <h2>Decisions</h2>
+        <dl class="decisions">
+          <div>
+            <dt>TypeScript for the engine</dt>
+            <dd>
+              One language from database to screen, for one person. Rows move as batches of bytes,
+              not one object each. Measured at 20 GB, loading used one processor core: the next step
+              is worker threads.
+            </dd>
+          </div>
+          <div>
+            <dt>One master, many clones</dt>
+            <dd>
+              The slow, sensitive work happens once per refresh. A copy is
+              <code>CREATE DATABASE … TEMPLATE master</code>: 10 seconds for a 1 GB master, without
+              touching production.
+            </dd>
+          </div>
+          <div>
+            <dt>Jobs in PostgreSQL</dt>
+            <dd>
+              The queue lives in Decoyline's own database, so a job and the state it changes commit
+              together, and an install needs no other server.
+            </dd>
+          </div>
+          <div>
+            <dt>Detection by rules, locally</dt>
+            <dd>
+              Schema names and data never go to an outside service. Rules are explainable: every
+              suggestion says why.
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section>
+        <h2>Measured results</h2>
+        <p>
+          On a laptop with 8 cores and 15 GB of memory, against an invented 20 GB shop of 163
+          million rows on PostgreSQL 18, with every part running on the same machine.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col"></th>
+              <th scope="col">Target</th>
+              <th scope="col">Measured</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Refresh of 19,671,598 rows</th>
+              <td>under 20 min</td>
+              <td>14.4 min</td>
+            </tr>
+            <tr>
+              <th scope="row">Copy of a 1.0 GB master</th>
+              <td>under 30 s</td>
+              <td>10.0 s</td>
+            </tr>
+            <tr>
+              <th scope="row">Worker memory</th>
+              <td>1 GB plus the chosen keys</td>
+              <td>1,478 MB, of which keys 485 MB</td>
+            </tr>
+            <tr class="missed">
+              <th scope="row">Plan of the same slice</th>
+              <td>under 2 min</td>
+              <td>3.3 min, missed</td>
+            </tr>
+            <tr>
+              <th scope="row">Screens with 2,099 columns, 95th percentile</th>
+              <td>under 300 ms</td>
+              <td>92 to 227 ms</td>
+            </tr>
+            <tr>
+              <th scope="row">Leak check at 20 GB</th>
+              <td>no original</td>
+              <td>13.9 million searched, none found</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          The plan misses its target: most of its time goes to disk reads on a source with 3 GB of
+          memory, and to stretches where neither side is busy. It is listed as a known limit rather
+          than hidden. Beyond speed: 835 integration tests pass against real PostgreSQL 15 to 19,
+          and a leak test runs the whole product against 162 canaries, unique invented values in
+          every column type, JSON, arrays, comments, defaults and enum labels, then searches copies,
+          logs, files, metrics and every API answer for them.
+        </p>
+      </section>
+
+      <section class="gallery">
+        <h2>Every screen</h2>
+        <p>
+          Everything shown is invented: Fernhill shop, its people and its data. Names, emails, phone
+          and card numbers in the columns are fakes Decoyline made. Copies say "Just now" because
+          the demo is made in one go.
+        </p>
+        <div class="grid">
+          <figure>
+            <picture
+              ><source media="(prefers-color-scheme: dark)" srcset="screens/history-dark.webp" />
+              <img
+                src="screens/history-light.webp"
+                alt="History: who did what, newest first; nothing can be changed or deleted."
+                width="1280"
+                height="840"
+                loading="lazy"
+            /></picture>
+            <figcaption>History, which nobody can change</figcaption>
+          </figure>
+          <figure>
+            <picture
+              ><source media="(prefers-color-scheme: dark)" srcset="screens/database-dark.webp" />
+              <img
+                src="screens/database-light.webp"
+                alt="Settings of a database: the read-only account, what can't be copied, the schedule and limits."
+                width="1280"
+                height="840"
+                loading="lazy"
+            /></picture>
+            <figcaption>Settings of a database</figcaption>
+          </figure>
+          <figure>
+            <picture
+              ><source media="(prefers-color-scheme: dark)" srcset="screens/connect-dark.webp" />
+              <img
+                src="screens/connect-light.webp"
+                alt="Connect a database, with the SQL for an account that can only read."
+                width="1280"
+                height="840"
+                loading="lazy"
+            /></picture>
+            <figcaption>
+              Connecting, with the SQL for a read-only account. Its long line scrolls sideways.
+            </figcaption>
+          </figure>
+          <figure>
+            <picture
+              ><source media="(prefers-color-scheme: dark)" srcset="screens/people-dark.webp" />
+              <img
+                src="screens/people-light.webp"
+                alt="People: an admin, a reviewer, two developers and one invitation not yet used."
+                width="1280"
+                height="840"
+                loading="lazy"
+            /></picture>
+            <figcaption>People and roles</figcaption>
+          </figure>
+          <figure>
+            <picture
+              ><source media="(prefers-color-scheme: dark)" srcset="screens/limits-dark.webp" />
+              <img
+                src="screens/limits-light.webp"
+                alt="Default limits: connections to production, minutes a refresh may read, rows a slice may hold, values the leak check may search for, copies per person and how long a copy lives."
+                width="1280"
+                height="840"
+                loading="lazy"
+            /></picture>
+            <figcaption>Default limits, which protect production</figcaption>
+          </figure>
+          <figure>
+            <picture
+              ><source media="(prefers-color-scheme: dark)" srcset="screens/sign-in-dark.webp" />
+              <img
+                src="screens/sign-in-light.webp"
+                alt="The sign-in screen."
+                width="1280"
+                height="840"
+                loading="lazy"
+            /></picture>
+            <figcaption>Sign-in</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section>
+        <h2>What I would do next</h2>
+        <ul>
+          <li>Worker threads for masking, so loading uses more than one core.</li>
+          <li>A plan of a 20 GB slice under two minutes, its target.</li>
+          <li>Links between an id inside JSON and the same id in a column.</li>
+          <li>Testing detection on real schemas with the help of teams who try it.</li>
+        </ul>
+        <p class="links">
+          <a href="https://github.com/ibrahimn9/decoyline" target="_blank" rel="noopener"
+            >Read the code</a
+          >
+        </p>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Decoyline is MIT-licensed. Fonts: Hepta Slab and Atkinson Hyperlegible, under the
+        <a href="licenses/">SIL Open Font Licence</a>.
+      </p>
+    </footer>
+  </body>
+</html>
