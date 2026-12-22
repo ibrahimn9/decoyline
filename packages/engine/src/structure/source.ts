@@ -55,6 +55,7 @@ const SESSION = `
   SET search_path = pg_catalog;
   ${VALUE_FORMATS};
   SET cursor_tuple_fraction = 1;
+  SET synchronize_seqscans = off;
   SET statement_timeout = '10min';
   SET lock_timeout = '5s';
   SET idle_in_transaction_session_timeout = '5min'`;
@@ -241,8 +242,67 @@ const QUERY_HINTS: Record<string, string> = {
   '40001': 'the replica cancelled it; try at a quieter time',
 };
 
+/** How to open more connections to the same source, and how many at most. */
+export interface MoreSessions {
+  address: SourceAddress;
+  /** All together, this session's included (NFR-PRD-02). */
+  connections: number;
+  signal?: AbortSignal | undefined;
+}
+
+/**
+ * Runs `work` with other connections that read the same snapshot as this session, and closes them
+ * afterwards (FR-REF-02). A source without a free connection gives fewer, and that is all.
+ */
+export async function withOtherSessions<T>(
+  session: SourceSession,
+  { address, connections, signal }: MoreSessions,
+  work: (others: readonly SourceSession[]) => Promise<T>,
+): Promise<T> {
+  if (connections <= 1) return work([]);
+  const snapshot = await shareSnapshot(session);
+  const done = Promise.withResolvers<undefined>();
+  const others: SourceSession[] = [];
+  const failures: unknown[] = [];
+  const opened = Array.from({ length: connections - 1 }, () => {
+    const isOpen = Promise.withResolvers<undefined>();
+    const held = withSource(
+      address,
+      async (other) => {
+        others.push(other);
+        isOpen.resolve(undefined);
+        await done.promise;
+      },
+      { signal, snapshot },
+    )
+      .catch((error: unknown) => {
+        if (error instanceof SourceError && error.code === 'unreachable') return;
+        failures.push(error);
+      })
+      .finally(() => {
+        isOpen.resolve(undefined);
+      });
+    return { isOpen: isOpen.promise, held };
+  });
+  try {
+    await Promise.all(opened.map(({ isOpen }) => isOpen));
+    if (failures.length > 0) throw failures[0];
+    return await work(others);
+  } finally {
+    done.resolve(undefined);
+    await Promise.all(opened.map(({ held }) => held));
+  }
+}
+
+/** The name of each session's snapshot, once it was shared. */
+const shared = new WeakMap<pg.Client, string>();
+
 /** Names this session's snapshot, so that others read the same moment while it is open. */
 export async function shareSnapshot({ client }: SourceSession): Promise<string> {
+  const known = shared.get(client);
+  if (known !== undefined) return known;
   const { rows } = await client.query<{ name: string }>('SELECT pg_export_snapshot() AS name');
-  return rows[0]?.name ?? '';
+  const name = rows[0]?.name ?? '';
+  shared.set(client, name);
+  return name;
 }

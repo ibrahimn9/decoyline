@@ -6,9 +6,11 @@ export {
   OLDEST_VERSION,
   SourceError,
   shareSnapshot,
+  withOtherSessions,
   withSource,
 } from './source.ts';
 export type {
+  MoreSessions,
   SourceOptions,
   SourceAddress,
   SourceErrorCode,

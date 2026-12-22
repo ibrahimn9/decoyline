@@ -5,7 +5,7 @@ import { LANGUAGES } from '@decoyline/engine/mask';
 import type { MaskSettings } from '@decoyline/engine/mask';
 import { messageOf } from '@decoyline/engine/refresh';
 import { SourceError, withSource } from '@decoyline/engine/structure';
-import type { SourceAddress, SourceSession } from '@decoyline/engine/structure';
+import type { MoreSessions, SourceAddress, SourceSession } from '@decoyline/engine/structure';
 import type { Logger } from '@decoyline/runtime';
 import { createMaskKey, openMaskKey, openPassword, SecretError } from '@decoyline/runtime/secrets';
 import type { SealKeys } from '@decoyline/runtime/secrets';
@@ -74,15 +74,18 @@ export async function withOpenSource<T>(
   context: SourceContext,
   source: SourceRow,
   signal: AbortSignal | undefined,
-  work: (session: SourceSession, maskKey: Buffer) => Promise<T>,
+  work: (session: SourceSession, maskKey: Buffer, more: MoreSessions) => Promise<T>,
 ): Promise<T> {
   const { address, maskKey } = await openSource(context, source);
-  const { minutes } = limitsOf(source);
+  const { minutes, connections } = limitsOf(source);
   const tooLong = AbortSignal.timeout(minutes * 60_000);
+  const stop = signal ? AbortSignal.any([signal, tooLong]) : tooLong;
   try {
-    return await withSource(address, (session) => work(session, maskKey), {
-      signal: signal ? AbortSignal.any([signal, tooLong]) : tooLong,
-    });
+    return await withSource(
+      address,
+      (session) => work(session, maskKey, { address, connections, signal: stop }),
+      { signal: stop },
+    );
   } catch (error) {
     if (!tooLong.aborted || signal?.aborted) throw error;
     throw tooLongFor(minutes, error);

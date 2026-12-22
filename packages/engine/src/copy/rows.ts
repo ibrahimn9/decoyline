@@ -1,7 +1,7 @@
 import type pg from 'pg';
 
 import type { Cell } from '../mask/index.ts';
-import type { ResolvedLink, RowKey, RowReader, SliceTable } from '../slice/index.ts';
+import type { FoundRows, ResolvedLink, RowKey, RowReader, SliceTable } from '../slice/index.ts';
 import { joinSql, qualified, quoteIdent, sql, typeName, wholeNumber } from '../sql/index.ts';
 import type { SqlText } from '../sql/index.ts';
 import type { Column, SourceSession, Table } from '../structure/index.ts';
@@ -57,14 +57,18 @@ const equals = ({ operatorSchema }: Column) => sql`OPERATOR(${quoteIdent(operato
 /** How the slicing code holds the keys of this table. */
 export function asSliceTable(table: Table): SliceTable {
   const { schema, name, problem, keyColumns } = table;
-  const [only, another] = keyColumns.map((key) => columnOf(table, key).type);
-  const simple = only && !another && !only.array && !only.range ? only.family : null;
+  const types = keyColumns.map((key) => columnOf(table, key).type);
+  const plain = types.every((type) => !type.array && !type.range);
+  const [only, another] = types;
+  const numbers = plain && types.length > 0 && types.every(({ family }) => family === 'integer');
+  const uuid = plain && !another && only?.family === 'uuid';
   return {
     schema,
     name,
-    keyKind: simple === 'integer' ? 'number' : simple === 'uuid' ? 'uuid' : 'text',
+    keyKind: numbers ? 'number' : uuid ? 'uuid' : 'text',
     keyWidth: keyParts(table).length,
     hasRows: problem === null,
+    rows: table.rowEstimate,
   };
 }
 
@@ -90,9 +94,24 @@ const P = sql`p`;
 
 const WHOLE_NUMBERS = new Set(['smallint', 'integer', 'bigint']);
 
+const TEXTS = new Set(['text', 'varchar']);
+
+/**
+ * Whether equal values print alike. Text does under the same collation of PostgreSQL's own, which
+ * all compare byte by byte; one made with CREATE COLLATION may find `a` equal to `A`.
+ */
 const printsTheSame = (a: Column, b: Column): boolean =>
   (WHOLE_NUMBERS.has(a.typeName) && WHOLE_NUMBERS.has(b.typeName)) ||
-  (a.typeName === 'uuid' && b.typeName === 'uuid');
+  (a.typeName === 'uuid' && b.typeName === 'uuid') ||
+  (TEXTS.has(a.type.base) &&
+    TEXTS.has(b.type.base) &&
+    !a.type.array &&
+    !b.type.array &&
+    !a.type.range &&
+    !b.type.range &&
+    a.collation?.[0] === 'pg_catalog' &&
+    a.collation[0] === b.collation?.[0] &&
+    a.collation[1] === b.collation[1]);
 
 /**
  * Reads keys, and nothing else, from inside one snapshot. Keys are always printed from the row
@@ -100,26 +119,47 @@ const printsTheSame = (a: Column, b: Column): boolean =>
  * followed by asking PostgreSQL for the parent. Only where both sides print alike is that skipped.
  */
 export class SourceRows implements RowReader {
-  readonly #client: SourceSession['client'];
+  readonly #client: pg.Client;
+  /** Connections that are free, and who waits for one. */
+  readonly #free: pg.Client[];
+  readonly #queue: ((client: pg.Client) => void)[] = [];
+  readonly lanes: number;
   readonly #tables: readonly Table[];
   readonly #choice: RootChoice;
   #cursors = 0;
 
-  /** `tables` in the order of the slice graph. */
-  constructor(session: SourceSession, tables: readonly Table[], choice: RootChoice) {
+  /** `tables` in the order of the slice graph. `others` see the same snapshot as the session. */
+  constructor(
+    session: SourceSession,
+    tables: readonly Table[],
+    choice: RootChoice,
+    others: readonly SourceSession[] = [],
+  ) {
     this.#client = session.client;
+    this.#free = [session, ...others].map(({ client }) => client);
+    this.lanes = this.#free.length;
     this.#tables = tables;
     this.#choice = choice;
   }
 
-  chooseRoots(index: number): AsyncIterable<RowKey[]> {
+  tellsParent(link: ResolvedLink): boolean {
+    return this.#directKey(link) !== null;
+  }
+
+  readsWhole(link: ResolvedLink): boolean {
+    return this.#directKey(link)?.length === 1;
+  }
+
+  chooseRoots(index: number, along: readonly ResolvedLink[]): AsyncIterable<FoundRows> {
     const table = this.#table(index);
     const parts = keyParts(table).map(({ name }) => sql`c.${name}::text`);
     // A row prints its parts with commas and quotes, so ('a,b', 'c') isn't ('a', 'b,c').
     const text = parts.length === 1 ? parts[0] : sql`ROW(${joinSql(parts, COMMA)})::text`;
     const { share, seed } = this.#choice;
-    return this.#stream(
-      sql`SELECT ${keyOf(table, C)} FROM ${rowsOf(table, C)}
+    return this.#found(
+      table,
+      along,
+      (columns) => sql`SELECT ${columns} FROM ${rowsOf(table, C)}
           WHERE (hashtextextended(${text ?? sql``} COLLATE "C", $1::bigint)
                  & 9223372036854775807) % 10000 < $2::integer`,
       [String(seed), Math.round(share * 100)],
@@ -148,7 +188,7 @@ export class SourceRows implements RowReader {
       if (key.length !== width) continue;
       await this.#client.query('SAVEPOINT typed_key');
       try {
-        found.push(...(await this.#rows(text, columnsOf([key], width))));
+        found.push(...(await rowsFrom(this.#client, text, columnsOf([key], width))));
       } catch (error) {
         // Class 22: not a value of that type. Anything else is a real failure.
         if (!String((error as { code?: unknown }).code).startsWith('22')) throw error;
@@ -164,29 +204,97 @@ export class SourceRows implements RowReader {
     const direct = this.#directKey(link);
     const values = columnsOf(children, keyParts(child).length);
     const when = this.#when(link, values);
+    const { from, where } = this.#some(child, C);
     return this.#rows(
       direct
-        ? sql`SELECT DISTINCT ${printed(direct)} FROM ${this.#these(child, C)}
-              WHERE ${filled(direct)}`
-        : sql`SELECT DISTINCT ${keyOf(parent, P)} FROM ${this.#these(child, C)}
-              JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}${when}`,
+        ? sql`SELECT DISTINCT ${printed(direct)} FROM ${from} WHERE ${where} AND ${filled(direct)}`
+        : sql`SELECT DISTINCT ${keyOf(parent, P)} FROM ${from}
+              JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}${when} WHERE ${where}`,
       values,
     );
   }
 
-  childrenOf(link: ResolvedLink, parents: readonly RowKey[]): AsyncIterable<RowKey[]> {
+  /**
+   * The rows with the keys passed in the first parameters, in no particular order. With a key of
+   * one column, PostgreSQL reads their pages in their order on the disk.
+   */
+  #some(table: Table, alias: SqlText): { from: SqlText; where: SqlText } {
+    const parts = keyParts(table);
+    const [only] = parts;
+    if (parts.length !== 1 || !only) return { from: this.#these(table, alias), where: sql`true` };
+    return { from: rowsOf(table, alias), where: sql`${alias}.${only.name} ${anyOf(parts)}` };
+  }
+
+  childrenOf(
+    link: ResolvedLink,
+    parents: readonly RowKey[],
+    along: readonly ResolvedLink[],
+  ): AsyncIterable<FoundRows> {
     const { child, parent } = this.#ends(link);
     const direct = this.#directKey(link);
     const values = columnsOf(parents, keyParts(parent).length);
     const when = this.#when(link, values);
-    return this.#stream(
-      direct
-        ? sql`SELECT ${keyOf(child, C)} FROM ${passed(parent)} JOIN ${rowsOf(child, C)}
-              ON ${same(direct, keyParts(parent))}`
-        : sql`SELECT ${keyOf(child, C)} FROM ${this.#these(parent, P)}
-              JOIN ${rowsOf(child, C)} ON ${this.#points(link)}${when}`,
+    return this.#found(
+      child,
+      along,
+      (columns) =>
+        direct?.length === 1 && direct[0]
+          ? // PostgreSQL reads the pages of all of them in their order on the disk, once each.
+            sql`SELECT ${columns} FROM ${rowsOf(child, C)}
+                WHERE ${direct[0]} ${anyOf(keyParts(parent))}`
+          : direct
+            ? sql`SELECT ${columns} FROM ${passed(parent)} JOIN ${rowsOf(child, C)}
+                ON ${same(direct, keyParts(parent))}`
+            : sql`SELECT ${columns} FROM ${this.#these(parent, P)}
+                JOIN ${rowsOf(child, C)} ON ${this.#points(link)}${when}`,
       values,
     );
+  }
+
+  /** Rows of `c`, each with its key and the parents it tells. */
+  async *#found(
+    table: Table,
+    along: readonly ResolvedLink[],
+    query: (columns: SqlText) => SqlText,
+    values: unknown[],
+  ): AsyncIterable<FoundRows> {
+    const links = along.map((link) => this.#directKey(link) ?? []);
+    const columns = joinSql([keyOf(table, C), ...links.map(printed)], COMMA);
+    const width = keyParts(table).length;
+    for await (const rows of this.#stream(query(columns), values)) {
+      if (links.length === 0) {
+        yield { keys: rows, parents: [] };
+        continue;
+      }
+      let from = width;
+      const parents = links.map(({ length }) => {
+        const [start, end] = [from, from + length];
+        from = end;
+        // Rows often follow others that point at the same parent.
+        const seen = new Set<string>();
+        const found: RowKey[] = [];
+        for (const row of rows) {
+          // One empty column, and the row points nowhere.
+          if (length === 1) {
+            const value = row[start] as string | null;
+            if (value !== null && !seen.has(value)) {
+              found.push([value]);
+              seen.add(value);
+            }
+            continue;
+          }
+          const key = row.slice(start, end);
+          if ((key as (string | null)[]).includes(null)) continue;
+          const text = JSON.stringify(key);
+          if (!seen.has(text)) {
+            found.push(key);
+            seen.add(text);
+          }
+        }
+        return found;
+      });
+      yield { keys: rows.map((row) => row.slice(0, width)), parents };
+    }
   }
 
   async *allPairs(link: ResolvedLink): AsyncIterable<[RowKey, RowKey][]> {
@@ -221,17 +329,20 @@ export class SourceRows implements RowReader {
 
   async linkEnds(link: ResolvedLink, children: readonly RowKey[]): Promise<Map<number, RowKey[]>> {
     const { child, parent } = this.#ends(link);
+    const direct = this.#directKey(link);
     const values = columnsOf(children, keyParts(child).length);
     const when = this.#when(link, values);
-    const rows = await this.#client.query<(string | null)[]>({
-      text: sql`SELECT k.n::text, ${keyOf(parent, P)} FROM ${this.#these(child, C)}
-                LEFT JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}
-                WHERE ${filled(ownColumns(link))}${when}`,
+    const rows: (string | null)[][] = await this.#rows(
+      direct
+        ? sql`SELECT k.n::text, ${printed(direct)} FROM ${this.#these(child, C)}
+              WHERE ${filled(direct)}`
+        : sql`SELECT k.n::text, ${keyOf(parent, P)} FROM ${this.#these(child, C)}
+              LEFT JOIN ${rowsOf(parent, P)} ON ${this.#points(link)}
+              WHERE ${filled(ownColumns(link))}${when}`,
       values,
-      rowMode: 'array',
-    });
+    );
     const ends = new Map<number, RowKey[]>();
-    for (const [position, ...key] of rows.rows) {
+    for (const [position, ...key] of rows) {
       const child = Number(position) - 1;
       const found = ends.get(child) ?? [];
       if (key.every((part) => part !== null)) found.push(key);
@@ -251,17 +362,38 @@ export class SourceRows implements RowReader {
   ): Promise<Cell[][]> {
     const table = this.#table(index);
     const names = columns.map((name) => sql`c.${quoteIdent(name)}`);
+    const list = joinSql(names.length > 0 ? names : [sql`1`], COMMA);
+    const values = columnsOf(keys, keyParts(table).length);
+    const missing = () =>
+      new Error(`${table.schema}.${table.name}: some chosen rows were not found`);
+    if (keyParts(table).length > 1) {
+      const { rows } = await this.#client.query<Cell[]>({
+        text: sql`SELECT ${list} FROM ${this.#these(table, C)} ORDER BY k.n`,
+        values,
+        rowMode: 'array',
+        types: AS_TEXT,
+      });
+      if (rows.length !== keys.length) throw missing();
+      return rows;
+    }
+    // In the order of the disk, which is cheaper to read, and then in the order of the keys.
+    const { from, where } = this.#some(table, C);
     const { rows } = await this.#client.query<Cell[]>({
-      text: sql`SELECT ${joinSql(names.length > 0 ? names : [sql`1`], COMMA)}
-                FROM ${this.#these(table, C)} ORDER BY k.n`,
-      values: columnsOf(keys, keyParts(table).length),
+      text: sql`SELECT ${keyOf(table, C)}, ${list} FROM ${from} WHERE ${where}`,
+      values,
       rowMode: 'array',
       types: AS_TEXT,
     });
-    if (rows.length !== keys.length) {
-      throw new Error(`${table.schema}.${table.name}: some chosen rows were not found`);
+    if (rows.length !== keys.length) throw missing();
+    const places = new Map(keys.map(([key], i) => [key, i]));
+    const ordered: Cell[][] = Array.from({ length: keys.length });
+    for (const [key, ...cells] of rows) {
+      const place = places.get(key ?? '');
+      if (place === undefined) throw missing();
+      places.delete(key ?? '');
+      ordered[place] = cells;
     }
-    return rows;
+    return ordered;
   }
 
   /** Values of one column in these rows, cut after `longest` characters; from arrays, each item. */
@@ -355,27 +487,54 @@ export class SourceRows implements RowReader {
     return sql` AND c.${quoteIdent(onlyWhen.column)}::text = $${parameter}::text`;
   }
 
-  async #rows(text: SqlText, values: unknown[]): Promise<RowKey[]> {
-    return (await this.#client.query<string[]>({ text, values, rowMode: 'array' })).rows;
+  async #rows(text: SqlText, values: unknown[]): Promise<string[][]> {
+    const client = await this.#take();
+    try {
+      return await rowsFrom(client, text, values);
+    } finally {
+      this.#give(client);
+    }
+  }
+
+  #take(): Promise<pg.Client> {
+    const client = this.#free.shift();
+    if (client) return Promise.resolve(client);
+    return new Promise((resolve) => {
+      this.#queue.push(resolve);
+    });
+  }
+
+  #give(client: pg.Client): void {
+    const next = this.#queue.shift();
+    if (next) next(client);
+    else this.#free.push(client);
   }
 
   /** The answer in parts, so that a large one never has to fit in memory. */
-  async *#stream(query: SqlText, values: unknown[]): AsyncIterable<RowKey[]> {
+  async *#stream(query: SqlText, values: unknown[]): AsyncIterable<string[][]> {
     this.#cursors += 1;
     const cursor = quoteIdent(`rows_${this.#cursors}`);
-    await this.#client.query(sql`DECLARE ${cursor} NO SCROLL CURSOR FOR ${query}`, values);
+    const client = await this.#take();
     try {
-      for (;;) {
-        const rows = await this.#rows(sql`FETCH ${wholeNumber(FETCH)} FROM ${cursor}`, []);
-        if (rows.length > 0) yield rows;
-        if (rows.length < FETCH) return;
+      await client.query(sql`DECLARE ${cursor} NO SCROLL CURSOR FOR ${query}`, values);
+      try {
+        for (;;) {
+          const rows = await rowsFrom(client, sql`FETCH ${wholeNumber(FETCH)} FROM ${cursor}`, []);
+          if (rows.length > 0) yield rows;
+          if (rows.length < FETCH) return;
+        }
+      } finally {
+        // After a failed query the transaction is over, and the cursor with it.
+        await client.query(sql`CLOSE ${cursor}`).catch(() => undefined);
       }
     } finally {
-      // After a failed query the transaction is over, and the cursor with it.
-      await this.#client.query(sql`CLOSE ${cursor}`).catch(() => undefined);
+      this.#give(client);
     }
   }
 }
+
+const rowsFrom = async (client: pg.Client, text: SqlText, values: unknown[]): Promise<string[][]> =>
+  (await client.query<string[]>({ text, values, rowMode: 'array' })).rows;
 
 /** `k`: the keys in the first parameters, one array for each part, numbered by `n`. */
 function passed(table: Table): SqlText {
@@ -385,6 +544,10 @@ function passed(table: Table): SqlText {
   return sql`unnest(${joinSql(arrays, COMMA)})
              WITH ORDINALITY AS k(${joinSql(names, COMMA)}, n)`;
 }
+
+/** `= ANY` the keys in the first parameter, for a key of one column. */
+const anyOf = ([part]: readonly KeyPart[]) =>
+  part ? sql`${part.equals} ANY ($1::text[]::${part.type}[])` : sql`IS NULL AND false`;
 
 /** These columns hold the passed keys. */
 const same = (columns: readonly SqlText[], parts: readonly KeyPart[]) =>

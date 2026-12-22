@@ -5,6 +5,7 @@ import { chooseRows, resolveModes, SliceTooLargeError } from '../src/slice/index
 import type {
   LinkMode,
   ResolvedLink,
+  FoundRows,
   RowKey,
   RowReader,
   Slice,
@@ -53,18 +54,60 @@ const graphOf = ({ sizes, links }: World): SliceGraph =>
       keyKind: 'number',
       keyWidth: 1,
       hasRows: true,
+      rows: sizes[i] ?? 0,
     })),
     links,
     0,
   );
 
+/** How the fake source answers: several questions at once, each after its own delay. */
+interface Answering {
+  lanes: number;
+  /** Rows say which parent they point at, where nothing else is needed to know it. */
+  tell: boolean;
+  /** And where they do, the children of many parents come in one read of the whole table. */
+  whole: boolean;
+  /** Decides the delays. */
+  seed: number;
+}
+
+const SIMPLE: Answering = { lanes: 1, tell: false, whole: false, seed: 0 };
+
 class FakeReader implements RowReader {
   readonly asked: string[] = [];
+  readonly lanes: number;
   readonly #world: World;
   readonly #roots: number[];
-  constructor(world: World, roots: number[]) {
+  readonly #tell: boolean;
+  readonly #whole: boolean;
+  #random: number;
+  constructor(world: World, roots: number[], { lanes, tell, whole, seed }: Answering) {
     this.#world = world;
     this.#roots = roots;
+    this.lanes = lanes;
+    this.#tell = tell;
+    this.#whole = whole;
+    this.#random = seed;
+  }
+  readsWhole(link: ResolvedLink) {
+    return this.#whole && this.tellsParent(link);
+  }
+  tellsParent({ manyParents, onlyWhen }: ResolvedLink) {
+    return this.#tell && !manyParents && onlyWhen === null;
+  }
+  /** Lets other answers go first, a different number of times each time. */
+  async #wait() {
+    this.#random = (Math.imul(this.#random, 1103515245) + 12345) >>> 0;
+    for (let i = this.#random % 16; i > 0; i -= 1) await Promise.resolve();
+  }
+  #told(rows: RowKey[], along: readonly ResolvedLink[]): FoundRows {
+    return {
+      keys: rows,
+      parents: along.map((one) => {
+        const ends = this.#ends(one);
+        return rows.flatMap((child) => (ends[row(child)] ?? []).map(key));
+      }),
+    };
   }
   #ends({ child, childColumns, parent }: ResolvedLink): number[][] {
     const found = this.#world.links.find(
@@ -73,28 +116,35 @@ class FakeReader implements RowReader {
     return found?.ends ?? [];
   }
   async *#chunks<T>(all: T[]) {
-    for (let i = 0; i < all.length; i += 2) yield await Promise.resolve(all.slice(i, i + 2));
+    for (let i = 0; i < all.length; i += 2) {
+      await this.#wait();
+      yield all.slice(i, i + 2);
+    }
   }
-  chooseRoots() {
-    return this.#chunks(this.#roots.map(key));
+  async *#found(rows: RowKey[], along: readonly ResolvedLink[]) {
+    for await (const chunk of this.#chunks(rows)) yield this.#told(chunk, along);
+  }
+  chooseRoots(_table: number, along: readonly ResolvedLink[]) {
+    return this.#found(this.#roots.map(key), along);
   }
   wholeTable(table: number, most: number) {
     const size = this.#world.sizes[table] ?? 0;
     return Promise.resolve(size > most ? null : Array.from({ length: size }, (_, i) => key(i)));
   }
-  parentsOf(one: ResolvedLink, children: readonly RowKey[]) {
+  async parentsOf(one: ResolvedLink, children: readonly RowKey[]) {
     this.asked.push(`parents of ${one.child} in ${one.parent}`);
     const ends = this.#ends(one);
-    return Promise.resolve(children.flatMap((child) => (ends[row(child)] ?? []).map(key)));
+    await this.#wait();
+    return children.flatMap((child) => (ends[row(child)] ?? []).map(key));
   }
-  childrenOf(one: ResolvedLink, parents: readonly RowKey[]) {
+  childrenOf(one: ResolvedLink, parents: readonly RowKey[], along: readonly ResolvedLink[]) {
     if (!one.indexed) this.asked.push(`search of ${one.child} for ${one.parent}`);
     const wanted = new Set(parents.map(row));
     const ends = this.#ends(one);
     const rows = ends.flatMap((to, child) =>
       to.some((end) => wanted.has(end)) ? [key(child)] : [],
     );
-    return this.#chunks(rows);
+    return this.#found(rows, along);
   }
   allPairs(one: ResolvedLink) {
     this.asked.push(`scan of ${one.child} for ${one.parent}`);
@@ -123,9 +173,16 @@ const rowsOf = ({ kept }: Slice) =>
       .sort((a, b) => a - b),
   );
 
-async function walk(world: World, roots: number[], batch = 3, limits = LIMITS, fewParents = 2) {
+async function walk(
+  world: World,
+  roots: number[],
+  batch = 3,
+  limits = LIMITS,
+  fewParents = 2,
+  answering = SIMPLE,
+) {
   const graph = graphOf(world);
-  const reader = new FakeReader(world, roots);
+  const reader = new FakeReader(world, roots, answering);
   const slice = await chooseRows(graph, reader, {
     limits,
     alwaysInclude: [],
@@ -208,17 +265,52 @@ const world: fc.Arbitrary<World> = fc
 
 describe('choosing rows', () => {
   it('keeps exactly the rows that some path leads to, in any order of work', async () => {
-    const cases = fc.tuple(world, fc.array(fc.nat({ max: 7 })), fc.integer({ min: 1, max: 4 }));
+    const answering = fc.record({
+      lanes: fc.integer({ min: 1, max: 4 }),
+      tell: fc.boolean(),
+      whole: fc.boolean(),
+      seed: fc.nat(),
+    });
+    const cases = fc.tuple(
+      world,
+      fc.array(fc.nat({ max: 7 })),
+      fc.integer({ min: 1, max: 4 }),
+      answering,
+    );
     await fc.assert(
-      fc.property(cases, async ([one, picked, batch]) => {
+      fc.property(cases, async ([one, picked, batch, how]) => {
         const roots = [...new Set(picked)].filter((root) => root < (one.sizes[0] ?? 0));
-        const { graph, rows } = await walk(one, roots, batch);
+        const { graph, rows } = await walk(one, roots, batch, LIMITS, 2, how);
         expect(rows).toEqual(slowly(one, graph, roots));
 
         const turned = { ...one, links: one.links.toReversed() };
         expect((await walk(turned, roots.toReversed(), 4)).rows).toEqual(rows);
       }),
       { numRuns: 500 },
+    );
+  });
+
+  it('keeps rows in the same order and counts the same, however long each answer takes', async () => {
+    const cases = fc.tuple(
+      world,
+      fc.integer({ min: 1, max: 4 }),
+      fc.nat(),
+      fc.nat(),
+      fc.boolean(),
+      fc.boolean(),
+    );
+    await fc.assert(
+      fc.property(cases, async ([one, batch, first, second, tell, whole]) => {
+        const roots = [0, 1, 3].filter((root) => root < (one.sizes[0] ?? 0));
+        const run = async (seed: number, lanes: number) => {
+          const how = { lanes, tell, whole, seed };
+          const { slice } = await walk(one, roots, batch, LIMITS, 2, how);
+          return { order: slice.kept.map((kept) => kept.slice(0, kept.size)), links: slice.links };
+        };
+        expect(await run(second, 3)).toEqual(await run(first, 3));
+        expect(await run(second, 1)).toEqual(await run(first, 3));
+      }),
+      { numRuns: 300 },
     );
   });
 
@@ -268,6 +360,17 @@ describe('choosing rows', () => {
       }),
       { numRuns: 300 },
     );
+  });
+
+  it('reads the product of an order line together with the line', async () => {
+    const shop = {
+      sizes: [2, 2, 4, 9],
+      links: [link(1, 0, [0, 1]), link(2, 1, [0, 0, 1, 1]), link(2, 3, [5, 6, 5, 7])],
+    };
+    const how = { lanes: 2, tell: true, whole: false, seed: 1 };
+    const { rows, asked } = await walk(shop, [0], 3, LIMITS, 2, how);
+    expect(rows).toEqual([[0], [0], [0, 1], [5, 6]]);
+    expect(asked).toEqual([]);
   });
 
   it('takes the product of an order line, not its other lines', async () => {

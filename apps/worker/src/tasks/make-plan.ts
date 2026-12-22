@@ -28,8 +28,8 @@ export async function makePlanOf(
   try {
     const rules = await openRules(context, sourceId, stored);
     const limits = { rows: stored.rowLimit, keys: limitsOf(source).keys };
-    const plan = await withOpenSource(context, source, signal, (session, maskKey) =>
-      makePlan(session, rules, { maskKey, settings: maskSettingsOf(stored), limits }),
+    const plan = await withOpenSource(context, source, signal, (session, maskKey, more) =>
+      makePlan(session, rules, { maskKey, settings: maskSettingsOf(stored), limits, more }),
     );
     await finishPlan(pool, planId, plan);
     const { rows, problems, warnings } = plan;

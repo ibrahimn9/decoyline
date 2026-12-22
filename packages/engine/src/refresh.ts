@@ -22,7 +22,7 @@ import { planCopy } from './plan/index.ts';
 import type { Plan, PlannedCopy, SliceRules } from './plan/index.ts';
 import type { SliceLimits } from './slice/index.ts';
 import { qualified } from './sql/index.ts';
-import { shareSnapshot, SourceError, withSource } from './structure/index.ts';
+import { shareSnapshot, SourceError, withOtherSessions, withSource } from './structure/index.ts';
 import type { LeftOutObject, SourceAddress, SourceSession } from './structure/index.ts';
 
 /** Where a refresh is, in order (LLD 5 §1). The last one that began is named when it fails. */
@@ -54,8 +54,8 @@ export interface RefreshInput {
 export interface RefreshHooks {
   /** Awaited, so that what is recorded is never behind what is done. */
   step: (step: RefreshStep) => Promise<void>;
-  /** Rows chosen in each table, before anything is copied. */
-  chosen: (plan: Plan) => Promise<void>;
+  /** Rows chosen in each table, before anything is copied, and the memory their keys hold. */
+  chosen: (plan: Plan, keyBytes: number) => Promise<void>;
   /** Often: rows of one table read so far. */
   rows: (table: string, rows: number) => void;
 }
@@ -210,13 +210,18 @@ class Refresh {
     await this.#server.prepare(session.version);
 
     await this.#step('choose');
+    const more = { address, connections: this.#input.connections ?? 4, signal: this.#signal };
     const { plan, ready } = await planCopy(session, rules, {
       maskKey,
       settings,
       ...(limits && { limits }),
+      more,
     });
     if (!ready || plan.problems.length > 0) throw new RefreshBlockedError(plan);
-    await this.#hooks.chosen(plan);
+    await this.#hooks.chosen(
+      plan,
+      ready.slice.kept.reduce((sum, kept) => sum + kept.bytes, 0),
+    );
 
     await this.#step('structure');
     const script = await readStructureScript(
@@ -235,7 +240,7 @@ class Refresh {
     await relaxEmpty(first, asMasterPlan(ready));
 
     await this.#step('load');
-    const copied = await this.#load(session, first, snapshot, ready);
+    const copied = await this.#load(session, first, ready);
     return { ...ready, plan, version: session.version, script, copied };
   }
 
@@ -243,7 +248,6 @@ class Refresh {
   async #load(
     session: SourceSession,
     target: pg.Client,
-    snapshot: string,
     ready: Ready,
   ): Promise<ReadonlyMap<number, CopiedTable>> {
     const { address, maskKey, settings, connections = 4 } = this.#input;
@@ -265,35 +269,25 @@ class Refresh {
     );
     const failures: unknown[] = [];
     // The first failure ends the other lanes, whose own errors say nothing new.
-    const lane = async (work: Promise<void>): Promise<void> => {
+    const lane = async (work: () => Promise<void>): Promise<void> => {
       try {
-        await work;
+        await work();
       } catch (error) {
         failures.push(error);
         this.#stop.abort();
       }
     };
-    const another = async (): Promise<void> => {
-      const state = { isOpen: false };
-      try {
-        await withSource(
-          address,
-          async (extra) => {
-            state.isOpen = true;
-            await copier.run({ session: extra, target: await this.#connect() });
-          },
-          { signal: this.#signal, snapshot },
-        );
-      } catch (error) {
-        // A source without a free connection is copied more slowly, and that is all.
-        if (state.isOpen || !(error instanceof SourceError) || error.code !== 'unreachable')
-          throw error;
-      }
-    };
-    await Promise.all([
-      lane(copier.run({ session, target })),
-      ...Array.from({ length: connections - 1 }, () => lane(another())),
-    ]);
+    const more = { address, connections, signal: this.#signal };
+    await withOtherSessions(session, more, (others) =>
+      Promise.all([
+        lane(() => copier.run({ session, target })),
+        ...others.map((other) =>
+          lane(async () => {
+            await copier.run({ session: other, target: await this.#connect() });
+          }),
+        ),
+      ]),
+    );
     if (failures.length > 0) throw failures[0];
     return copier.copied;
   }

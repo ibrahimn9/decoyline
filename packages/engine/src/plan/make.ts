@@ -10,10 +10,11 @@ import { deriveKey } from '../mask/index.ts';
 import type { MaskSettings, TableToMask } from '../mask/index.ts';
 import { chooseRows, SliceTooLargeError } from '../slice/index.ts';
 import type { LinkMode, ResolvedLink, Slice, SliceGraph, SliceLimits } from '../slice/index.ts';
-import { readStructure } from '../structure/index.ts';
+import { readStructure, withOtherSessions } from '../structure/index.ts';
 import type {
   LeftOut,
   LeftOutObject,
+  MoreSessions,
   SourceSession,
   Structure,
   Table,
@@ -86,16 +87,21 @@ export interface ChosenSlice {
   missing: number;
 }
 
-/** Chooses every row of the slice, inside the snapshot of this session (LLD 3 §3). */
+/**
+ * Chooses every row of the slice, inside the snapshot of this session (LLD 3 §3). `others` see the
+ * same snapshot, and ask some of the questions.
+ */
 export async function chooseSlice(
   session: SourceSession,
   { graph, tables }: PreparedSlice,
   rules: Pick<SliceRules, 'share' | 'alwaysInclude'>,
   maskKey: Buffer,
   limits: SliceLimits,
+  others: readonly SourceSession[] = [],
 ): Promise<ChosenSlice> {
   const seeds = pickSeeds(maskKey);
-  const reader = new SourceRows(session, tables, { share: rules.share, seed: seeds.choice });
+  const choice = { share: rules.share, seed: seeds.choice };
+  const reader = new SourceRows(session, tables, choice, others);
   const alwaysInclude = await reader.findRows(graph.root, rules.alwaysInclude);
   const slice = await chooseRows(graph, reader, { limits, alwaysInclude, hashSeed: seeds.hash });
   return { slice, missing: rules.alwaysInclude.length - alwaysInclude.length };
@@ -106,6 +112,8 @@ export interface PlanOptions {
   /** Language of the fakes, and the country of phone numbers. */
   settings: MaskSettings;
   limits?: Partial<SliceLimits>;
+  /** More connections to choose rows with. Without it, only the session's own. */
+  more?: MoreSessions;
 }
 
 /** Counts a slice by really choosing it. Nothing is copied (FR-SLC-07). */
@@ -165,7 +173,12 @@ export async function planCopy(
 
   let chosen: ChosenSlice;
   try {
-    chosen = await chooseSlice(session, prepared, rules, options.maskKey, limits);
+    const { more } = options;
+    chosen = more
+      ? await withOtherSessions(session, more, (others) =>
+          chooseSlice(session, prepared, rules, options.maskKey, limits, others),
+        )
+      : await chooseSlice(session, prepared, rules, options.maskKey, limits);
   } catch (error) {
     if (!(error instanceof SliceTooLargeError)) throw error;
     const link = error.link === null ? undefined : graph.links[error.link];

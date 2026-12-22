@@ -141,7 +141,8 @@ class RefreshJob {
             await recordStep(pool, this.#id, step);
             this.#log.info({ step }, 'the refresh goes on');
           },
-          chosen: async (plan) => {
+          chosen: async (plan, keyBytes) => {
+            this.#log.info({ keys: Math.round(keyBytes / 1024 ** 2) }, 'the chosen keys hold MB');
             release = await room.reserve(server, plan.bytes);
             const tables = plan.tables.map(({ schema, name, rows }) => ({
               label: `${schema}.${name}`,

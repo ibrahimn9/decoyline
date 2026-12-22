@@ -41,6 +41,7 @@ function modesOf({ links: texts, change = {} }: Shape, root: string) {
     keyKind: 'number',
     keyWidth: 1,
     hasRows: true,
+    rows: 0,
   }));
   const graph = resolveModes(tables, links, 0);
   return {

@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { KeptRows, KeySet } from '../src/slice/index.ts';
+import { KeptRows, KeySet, OWNED, TOLD } from '../src/slice/index.ts';
 import type { KeyKind, RowKey } from '../src/slice/index.ts';
 
 const number = fc.oneof(
@@ -13,6 +13,7 @@ const kinds: [string, KeyKind, number, fc.Arbitrary<RowKey>][] = [
   ['uuids', 'uuid', 1, fc.tuple(fc.uuid())],
   ['text', 'text', 1, fc.tuple(fc.string({ unit: 'grapheme', maxLength: 5 }))],
   ['two columns', 'text', 2, fc.tuple(fc.string({ maxLength: 2 }), fc.string({ maxLength: 2 }))],
+  ['two whole numbers', 'number', 2, fc.tuple(number, number)],
 ];
 
 describe('the keys of a table', () => {
@@ -56,6 +57,21 @@ describe('the keys of a table', () => {
     ]);
   });
 
+  it('survive a uuid not written as PostgreSQL writes it, with those before it', () => {
+    const set = new KeySet('uuid', 1, 1);
+    const first = '0f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0';
+    const odd = 'FFFFFFFF-0000-4000-8000-000000000001';
+    expect([set.add([first]), set.at(0)]).toEqual([0, [first]]);
+    expect(set.has([odd])).toBe(false);
+    expect(set.add([odd])).toBe(1);
+    expect([set.at(0), set.at(1), set.find([first]), set.add([first])]).toEqual([
+      [first],
+      [odd],
+      0,
+      -1,
+    ]);
+  });
+
   it('can be many, and longer than a block', () => {
     const numbers = new KeySet('number', 1, 5);
     const texts = new KeySet('text', 1, 5);
@@ -75,19 +91,38 @@ describe('the keys of a table', () => {
 });
 
 describe('kept rows', () => {
+  it('say how much memory they hold, which grows with the keys and not more', () => {
+    const numbers = new KeptRows('number', 1, 7);
+    const uuids = new KeptRows('uuid', 1, 7);
+    const empty = numbers.bytes;
+    const KEYS = 250_000;
+    for (let i = 0; i < KEYS; i += 1) {
+      numbers.add([String(i)], OWNED);
+      uuids.add([`00000000-0000-4000-8000-${i.toString(16).padStart(12, '0')}`], OWNED);
+    }
+    expect(empty).toBeLessThan(1024);
+    // LLD 3 §4: about 20 bytes for a number and 28 for a uuid, with room to grow.
+    expect(numbers.bytes / KEYS).toBeGreaterThan(13);
+    expect(numbers.bytes / KEYS).toBeLessThan(30);
+    expect(uuids.bytes / KEYS).toBeGreaterThan(16);
+    expect(uuids.bytes / KEYS).toBeLessThan(40);
+  });
+
   it('can become owned later, once', () => {
     const rows = new KeptRows('number', 1, 1);
-    expect(rows.add(['1'], false)).toBe(true);
-    expect(rows.add(['2'], true)).toBe(true);
-    expect(rows.add(['1'], true)).toBe(false);
-    expect(rows.add(['1'], true)).toBe(false);
-    expect(rows.add(['2'], false)).toBe(false);
-    expect(rows.add(['3'], false)).toBe(true);
+    expect(rows.add(['1'])).toBe(true);
+    expect(rows.add(['2'], OWNED)).toBe(true);
+    expect(rows.add(['1'], OWNED)).toBe(false);
+    expect(rows.add(['1'], OWNED | TOLD)).toBe(false);
+    expect(rows.add(['2'], 0)).toBe(false);
+    expect(rows.add(['3'], TOLD)).toBe(true);
 
     expect([rows.size, rows.ownedSize]).toEqual([3, 2]);
     expect(rows.sliceOwned(0, 9)).toEqual([['2'], ['1']]);
     expect(rows.slice(0, 9)).toEqual([['1'], ['2'], ['3']]);
-    expect(rows.slice(0, 9, true)).toEqual([['3']]);
+    expect(rows.slice(0, 9, OWNED)).toEqual([['3']]);
+    expect(rows.slice(0, 9, TOLD)).toEqual([['2']]);
+    expect(rows.slice(0, 9, OWNED | TOLD)).toEqual([]);
     expect([rows.owns(['1']), rows.owns(['3']), rows.owns(['4'])]).toEqual([true, false, false]);
   });
 });

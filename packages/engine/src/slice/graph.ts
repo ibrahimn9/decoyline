@@ -10,6 +10,8 @@ export interface SliceTable {
   keyWidth: number;
   /** False: none of its rows can be copied, or it isn't there. */
   hasRows: boolean;
+  /** About how many rows it has, from the source's statistics. */
+  rows: number;
 }
 
 /** From a child, which holds the reference, to its parent. Tables are positions in a list. */
