@@ -39,7 +39,8 @@
     "db:migrate": "node --env-file-if-exists=infra/compose/.env packages/db/src/cli/migrate.ts",
     "demo:up": "sh demo/demo.sh up",
     "demo:down": "sh demo/demo.sh down",
-    "demo:screenshots": "pnpm --filter @decoyline/web demo"
+    "demo:screenshots": "pnpm --filter @decoyline/web demo",
+    "publish:check": "sh scripts/publish-public.sh --dry-run"
   },
   "devDependencies": {
     "@decoyline/contracts": "workspace:*",
