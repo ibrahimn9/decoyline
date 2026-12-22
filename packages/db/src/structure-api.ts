@@ -32,16 +32,25 @@ export async function listTables(
   page: PageRequest,
 ): Promise<Page<TableRow>> {
   const { rows } = await pool.query<TableRow>(
-    sql`SELECT t.id, t.schema_name AS schema, t.table_name AS name, t.key_columns AS "keyColumns",
-               t.row_estimate::double precision AS "rowEstimate", t.problem,
-               (SELECT count(*)::integer FROM source_columns c
-                WHERE c.table_id = t.id AND c.gone_at IS NULL) AS columns,
-               (SELECT count(*)::integer FROM source_columns c
-                JOIN column_rules r ON r.column_id = c.id
-                WHERE c.table_id = t.id AND ${WAITING}) AS waiting
-        FROM source_tables t
-        WHERE t.source_id = $1 AND t.gone_at IS NULL AND ($2::uuid IS NULL OR t.id > $2)
-        ORDER BY t.id LIMIT $3`,
+    // Counted for the whole page at once: one count for each table took most of the time.
+    sql`WITH page AS (
+          SELECT t.id, t.schema_name AS schema, t.table_name AS name,
+                 t.key_columns AS "keyColumns", t.row_estimate::double precision AS "rowEstimate",
+                 t.problem
+          FROM source_tables t
+          WHERE t.source_id = $1 AND t.gone_at IS NULL AND ($2::uuid IS NULL OR t.id > $2)
+          ORDER BY t.id LIMIT $3
+        ), counts AS (
+          SELECT c.table_id, count(*)::integer AS columns,
+                 (count(*) FILTER (WHERE ${WAITING}))::integer AS waiting
+          FROM source_columns c LEFT JOIN column_rules r ON r.column_id = c.id
+          WHERE c.table_id IN (SELECT id FROM page) AND c.gone_at IS NULL
+          GROUP BY c.table_id
+        )
+        SELECT page.*, coalesce(counts.columns, 0) AS columns,
+               coalesce(counts.waiting, 0) AS waiting
+        FROM page LEFT JOIN counts ON counts.table_id = page.id
+        ORDER BY page.id`,
     [sourceId, page.after ?? null, page.limit + 1],
   );
   return pageOf(rows, page.limit);
